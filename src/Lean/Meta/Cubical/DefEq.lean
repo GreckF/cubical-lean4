@@ -6,16 +6,146 @@ Authors: Claude
 module
 
 prelude
-public import Lean.Meta.ExprDefEq
+public import Lean.Meta.Cubical.Basic
+import Lean.Meta.ExprDefEq
+
+/-!
+# Cubical definitional equality in `Meta`
+
+Rules of DESIGN Sect. 2.3/2.4 that are not reductions:
+
+* comparison of functions out of `IsOne φ` (partial elements) is done once per clause of `φ`,
+  substituting the clause's solution into both sides (restriction by substitution);
+* cofibrations are compared up to mutual entailment;
+* any two terms of type `IsOne φ` are equal;
+* eta for `Sub` (`x ≡ inS (outS x)`) and `PathP` (`p ≡ PathP.lam (fun i => PathP.app p i)`).
+-/
 
 public section
 
 namespace Lean.Meta.Cubical
 
+/-- `IsOne φ` binder domain of a lambda, if any. -/
+private def isOneDomain? (d : Expr) : MetaM (Option Expr) := do
+  let d ← whnfR d
+  if d.isAppOfArity IsOneName 1 then return some d.appArg! else return none
+
+/-- Applies a clause to `e`: substitutes its solved interval variables and replaces its atoms by `F.top`. -/
+def restrictTo (c : Clause) (e : Expr) : Expr :=
+  let e := c.apply e
+  if c.atoms.isEmpty then e else
+  let atoms := c.atoms.map c.apply
+  e.replace fun t => if atoms.contains t then some mkFTop else none
+
+/--
+Compares `a` and `b` (which may mention `o : IsOne φ`) under the restriction `φ`.
+-/
+def isDefEqUnder (φ : Expr) (a b : Expr) : MetaM Bool := do
+  -- Equality without restriction implies equality under it, and may assign metavariables.
+  if ← commitWhen (Meta.isExprDefEqAux a b) then return true
+  let some d ← toDNF φ | return false
+  for c in d do
+    if c.isTrivial then
+      -- The comparison above was already the restricted one.
+      return false
+    -- Metavariables are not assigned under a restriction: a solution found here would only be
+    -- valid on the face `c`.
+    unless ← withNewMCtxDepth (isDefEq (restrictTo c a) (restrictTo c b)) do
+      return false
+  return true
+
+/-- `t` and `s`, at least one a lambda out of `IsOne φ`. -/
+private def isDefEqPartial? (t s : Expr) : MetaM LBool := do
+  let (lam, other, swapped) :=
+    if t.isLambda then (t, s, false) else (s, t, true)
+  let .lam n d _ bi := lam | return .undef
+  if other.getAppFn.isMVar then return .undef
+  let some φ ← isOneDomain? d | return .undef
+  if let .lam _ d' _ _ := other then
+    unless ← Meta.isExprDefEqAux d d' do return .false
+  withLocalDecl n bi d fun o => do
+    let a := (mkApp lam o).headBeta
+    let b := (mkApp other o).headBeta
+    let (a, b) := if swapped then (b, a) else (a, b)
+    toLBoolM <| isDefEqUnder φ a b
+
+/-- Cofibrations up to mutual entailment. -/
+private def isDefEqCofib? (t s : Expr) : MetaM LBool := do
+  let t ← instantiateMVars t
+  let s ← instantiateMVars s
+  if t.hasExprMVar || s.hasExprMVar then return .undef
+  match ← cofibEquiv t s with
+  | some b => return Bool.toLBool b
+  | none => return .undef
+
+private def isIsOneType (type : Expr) : MetaM Bool := do
+  return (← whnfR type).isAppOfArity IsOneName 1
+
+/-- Any two terms of type `IsOne φ` are equal (provided their types are). -/
+private def isDefEqIsOne? (t s : Expr) : MetaM LBool := do
+  let tType ← inferType t
+  unless ← isIsOneType tType do return .undef
+  let sType ← inferType s
+  unless ← isIsOneType sType do return .undef
+  -- Unifying the types may assign metavariables. Under a restriction (substitution) the declared
+  -- types of `IsOne` hypotheses can be stale, so the proofs are equal even if the types differ.
+  discard <| commitWhen (Meta.isExprDefEqAux tType sType)
+  return .true
+
+private def isProofHead (e : Expr) : Bool :=
+  match e.getAppFn with
+  | .const n _ => isIsOneProofHeadName n
+  | _ => false
+
+private def isCofibHead (e : Expr) : Bool :=
+  match e.getAppFn with
+  | .const n _ => isCofibHeadName n
+  | _ => false
+
+/-- `inS a =?= x` becomes `a =?= outS x`. -/
+private def isDefEqSubEta? (t s : Expr) : MetaM LBool := do
+  let (t, s) := if t.isAppOfArity inSName 3 then (t, s) else (s, t)
+  unless t.isAppOfArity inSName 3 do return .undef
+  if s.isAppOfArity inSName 3 then return .undef
+  let .const _ us := t.getAppFn | return .undef
+  let args := t.getAppArgs
+  let a := args[2]!
+  let u := mkLambda `o .default (mkIsOne args[1]!) a
+  toLBoolM <| Meta.isExprDefEqAux a (mkOutS (us.headD Level.zero) args[0]! args[1]! u s)
+
+/-- `PathP.lam f =?= p` becomes `f =?= fun i => PathP.app p i`. -/
+private def isDefEqPathEta? (t s : Expr) : MetaM LBool := do
+  let (t, s) := if t.isAppOfArity PathPLamName 2 then (t, s) else (s, t)
+  unless t.isAppOfArity PathPLamName 2 do return .undef
+  if s.isAppOfArity PathPLamName 2 then return .undef
+  let .const _ us := t.getAppFn | return .undef
+  let A := t.appFn!.appArg!
+  let f := t.appArg!
+  let a := (mkApp f mkI0).headBeta
+  let b := (mkApp f mkI1).headBeta
+  let g := mkLambda `i .default mkI (mkPathPApp (us.headD Level.zero) A a b s (mkBVar 0))
+  toLBoolM <| Meta.isExprDefEqAux f g
+
 set_option compiler.ignoreBorrowAnnotation true in
 /-- Implementation of `Lean.Meta.cubicalIsDefEq?`. -/
 @[export lean_cubical_meta_is_def_eq]
-def isDefEqImpl (_t _s : Expr) : MetaM LBool :=
+def isDefEqImpl (t s : Expr) : MetaM LBool := do
+  if t == s then return .undef
+  if t.isLambda || s.isLambda then
+    let r ← isDefEqPartial? t s
+    if r != .undef then return r
+  if isCofibHead t || isCofibHead s then
+    return ← isDefEqCofib? t s
+  if isProofHead t || isProofHead s then
+    return ← isDefEqIsOne? t s
+  if t.isFVar && s.isFVar then
+    return ← isDefEqIsOne? t s
+  if t.isAppOf inSName || s.isAppOf inSName then
+    let r ← isDefEqSubEta? t s
+    if r != .undef then return r
+  if t.isAppOf PathPLamName || s.isAppOf PathPLamName then
+    let r ← isDefEqPathEta? t s
+    if r != .undef then return r
   return .undef
 
 end Lean.Meta.Cubical
