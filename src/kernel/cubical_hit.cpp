@@ -379,6 +379,45 @@ class hit_coe_fn {
         return some_expr(mk_app({tx, mk_i0(), mk_i1(), res}));
     }
 
+    /* `coe` with varying parameters pushed through `T.transpX {ps r} q⃗ r' s' y`: the index lines and `y`
+       are coerced along the parameter line, then the index is corrected as for constructors. */
+    optional<expr> coe_transpX(expr const & a) {
+        buffer<expr> args;
+        get_app_args(a, args);
+        if (args.size() != m_np + m_ni + 3) return none_expr();
+        expr const & r1 = args[m_np + m_ni], & s1 = args[m_np + m_ni + 1], & y = args[m_np + m_ni + 2];
+        constant_info Ti = m_env.get(m_T);
+        optional<expr> ot = instantiate_pis(instantiate_type_lparams(Ti, m_ls), m_np, m_ps.data());
+        if (!ot) return none_expr();
+        expr t = *ot;
+        expr kp = m_fresh.next();
+        buffer<expr> ys, Qx;   /* Qx[k]: the k-th index line coerced to `ps x`, as a function of `x` and `kp` */
+        for (size_t k = 0; k < m_ni; k++) {
+            if (!is_pi(t)) return none_expr();
+            expr X = binding_domain(t);
+            expr yk = m_fresh.next();
+            ys.push_back(yk);
+            t = instantiate(binding_body(t), yk);
+            for (size_t m = 0; m < k; m++) X = subst(X, ys[m], Qx[m]);
+            optional<level> w = fibrant_level(subst(X, kp, r1));
+            if (!w) return none_expr();
+            Qx.push_back(mk_coe(*w, line(X), m_r, m_x, beta(args[m_np + k], {kp})));
+        }
+        buffer<expr> ix_r1, qs_s, as, ps_s, qs;
+        for (expr const & Q : Qx) {
+            ix_r1.push_back(subst(Q, kp, r1));
+            qs_s.push_back(lam("k", kp, mk_interval_type(), at(Q, m_s)));
+            as.push_back(subst(Q, kp, s1));
+        }
+        at_all(m_ps, m_s, ps_s);
+        expr y_x = mk_coe(m_v, line(mk_T(m_ps, ix_r1)), m_r, m_x, y);
+        expr pushed = mk_app(mk_app(mk_constant(mk_hit_transpX_name(m_T), m_ls), ps_s), qs_s);
+        pushed = mk_app({pushed, r1, s1, at(y_x, m_s)});
+        if (!mk_index_path(m_ps, as, m_ix, qs)) return none_expr();
+        expr tx = mk_app(mk_app(mk_constant(mk_hit_transpX_name(m_T), m_ls), ps_s), qs);
+        return some_expr(mk_app({tx, mk_i0(), mk_i1(), pushed}));
+    }
+
 public:
     hit_coe_fn(type_checker & tc, expr const & x, expr const & Ax, expr const & r, expr const & s, name const & T,
                inductive_val const & ind, level const & v):
@@ -405,6 +444,8 @@ public:
         if (!is_constant(fn)) return none_expr();
         if (const_name(fn) == mk_hit_hcom_name(m_T))
             return coe_hcom(a1);
+        if (m_ni > 0 && const_name(fn) == mk_hit_transpX_name(m_T))
+            return coe_transpX(a1);
         optional<constant_info> ci = m_env.find(const_name(fn));
         if (ci && ci->is_constructor() && ci->to_constructor_val().get_induct() == m_T)
             return coe_ctor(a1, ci->to_constructor_val());

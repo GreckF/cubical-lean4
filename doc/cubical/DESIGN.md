@@ -301,7 +301,8 @@ Precise data produced by the kernel for an `inductDecl` in cubical mode:
   `T.hcom s r φ (fun j o => coe (line of c's index) j s (c.boundary … o)) (inS (c …))`; for families
   the result is then `T.transpX (ps s) q⃗ 0 1 _` where `q⃗` is the componentwise composition
   `Qₖ(j, i) = com Xₖ r i [j=0 ↦ ix_c, j=1 ↦ ix] (ix_c r)`, `qₖ j = Qₖ(j, s)`) and into `T.hcom`
-  (tube and cap). `coe` with varying parameters on `T.transpX …` is stuck (gap).
+  (tube and cap); on `T.transpX {ps r} q⃗ r' s' y` the index lines and `y` are coerced along the
+  parameter line and the index is corrected in the same way.
   `m_claims_inductive(T)` iff `T.hcom` exists.
 * Not supported yet: path-typed recursive fields (`p : PathP (fun _ => T) x y`, needed for
   `squash : (p q : x ≡ y) → p ≡ q`), HITs with nested occurrences, formal operations for nested

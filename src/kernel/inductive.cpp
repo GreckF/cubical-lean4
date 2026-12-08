@@ -304,14 +304,14 @@ public:
                 }
                 if (get_app_num_args(it) != 3)
                     throw kernel_exception(m_env, sstream() << "invalid path constructor '" << n << "', ill-formed `Sub` result type");
+                if (doms.size() < m_nparams)
+                    throw kernel_exception(m_env, sstream() << "invalid path constructor '" << n << "', too few arguments");
                 size_t ndims = 0;
-                while (ndims < doms.size() && doms[doms.size() - 1 - ndims] == mk_interval_type())
+                while (ndims < doms.size() - m_nparams && doms[doms.size() - 1 - ndims] == mk_interval_type())
                     ndims++;
                 if (ndims == 0)
                     throw kernel_exception(m_env, sstream() << "invalid path constructor '" << n
                                            << "', it must have interval arguments `(i : I)` immediately before its `Sub` result type");
-                if (doms.size() - ndims < m_nparams)
-                    throw kernel_exception(m_env, sstream() << "invalid path constructor '" << n << "', parameters cannot be interval arguments");
                 expr A = app_arg(app_fn(app_fn(it)));
                 m_path_cnstrs.insert(n, path_cnstr{t, ndims});
                 new_cnstrs.push_back(constructor(n, replace_pi_body(t, [&](expr const &) { return A; })));
