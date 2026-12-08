@@ -448,19 +448,25 @@ expr type_checker::infer_pi_cubical(buffer<expr> const & sorts, expr const & s) 
 }
 
 void type_checker::check_sort_cubical(expr const & e) {
-    if (!is_not_zero(sort_level(e)) && !(m_allowed_sort && is_equivalent(*m_allowed_sort, sort_level(e))))
+    if (!is_not_zero(sort_level(e)))
         throw kernel_exception(env(), "cubical mode: `Prop` and universes `Sort u` that may be `Prop` are not allowed, "
                                "use `Type u`");
 }
 
 void type_checker::check_constant_cubical(constant_info const & info, levels const & ls) {
-    if (info.is_recursor()) {
-        recursor_val rv = info.to_recursor_val();
-        constant_info I = env().get(rv.get_major_induct());
-        if (length(info.get_lparams()) > length(I.get_lparams()) && !is_not_zero(head(ls)))
-            throw kernel_exception(env(), sstream() << "cubical mode: the motive of '" << info.get_name()
-                                   << "' must live in `Type u`, not in a universe that may be `Prop`");
-    }
+    if (!info.is_recursor()) return;
+    /* The motive's universe must not be `Prop` after instantiation. */
+    recursor_val rv = info.to_recursor_val();
+    expr t = instantiate_type_lparams(info, ls);
+    for (size_t k = 0; k < rv.get_nparams() && is_pi(t); k++)
+        t = binding_body(t);
+    if (!is_pi(t)) return;
+    expr m = binding_domain(t);
+    while (is_pi(m))
+        m = binding_body(m);
+    if (is_sort(m) && !is_not_zero(sort_level(m)))
+        throw kernel_exception(env(), sstream() << "cubical mode: the motive of '" << info.get_name()
+                               << "' must live in `Type u`, not in a universe that may be `Prop`");
 }
 
 void type_checker::check_app_cubical(expr const & e) {

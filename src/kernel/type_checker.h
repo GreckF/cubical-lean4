@@ -75,9 +75,6 @@ private:
     /* `!m_restr.empty()` */
     bool                      m_restricted = false;
     cubical_restriction       m_restr;
-    /* Cubical mode: `Sort l` with `l` equal to this level is accepted by `check` (used to check the
-       kernel-generated recursor types, whose motive lives in `Sort u`). */
-    optional<level>           m_allowed_sort;
     class restriction_scope;
 
     expr ensure_sort_core(expr e, expr const & s);
@@ -213,9 +210,6 @@ public:
        registered with `register_cubical_extension`.
        ------------------------------------------------------------------------------------------ */
     bool is_cubical() const { return m_cubical; }
-    /* Accept `Sort l` in `check` although `l` may be zero (recursor motives, see `check_constant_cubical`
-       for the instantiation check). */
-    void allow_sort(level const & l) { m_allowed_sort = l; }
     local_ctx & lctx() { return m_lctx; }
     name_generator & ngen() { return m_st->m_ngen; }
     /* Declare a fresh local in `lctx()` (the caller restores the local context). */

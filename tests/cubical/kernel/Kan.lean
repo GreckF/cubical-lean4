@@ -99,12 +99,13 @@ def main : IO Unit := do
     (hcom l0 LN i0 i1 (feq j i0) tubeQ (inS l0 LN (feq j i0) cons1)) ``Cubical.hcom
   expectWhnfHead "hcom Type: stuck (no Glue yet)" env ctx
     (hcom l1 typ i0 i1 fbot (lam "i'" I fun _ => absurd l1 (cpart fbot typ)) (inS l1 typ fbot N)) ``Cubical.hcom
-  -- recursor motive level
-  expectFailWith "gating: recursor at motive level 0" env
-    (mkDefn `recProp (arrow N (typ)) (lam "m" N fun _ => mkApp (cst `N.rec [l0]) (lam "m'" N fun _ => typ))) "motive"
-  let _ ← expectOk "recursor at motive level 1" env
+  -- recursors (motives live in `Type u`)
+  let _ ← expectOk "recursor N.rec.{0} into Type" env
     (mkDefn `recType (arrow N N)
-      (mkApp3 (cst `N.rec [l1]) (lam "m'" N fun _ => N) nz (lam "m2" N fun _ => lam "ih" N fun ih => ns ih)))
+      (mkApp3 (cst `N.rec [l0]) (lam "m'" N fun _ => N) nz (lam "m2" N fun _ => lam "ih" N fun ih => ns ih)))
+  expectDefEq "recursor computes" env ctx
+    (mkApp4 (cst `N.rec [l0]) (lam "m'" N fun _ => N) nz (lam "m2" N fun _ => lam "ih" N fun ih => ns ih) (ns nz))
+    (ns nz)
   summary
 
 #eval main
