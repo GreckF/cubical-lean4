@@ -65,6 +65,16 @@ def main : IO Unit := do
   expectNotDefEq "cof: atom vs top" env ctx φv ftop
   expectNotDefEq "cof: or not and" env ctx (for' (feq i i0) (feq j i0)) (fand (feq i i0) (feq j i0))
 
+  -- exports used by `Meta`
+  report "export: cofib normalize" (match cubicalCofibNormalize env ctx (fand (feq i i0) (feq i i1)) with
+    | some e => e == fbot | none => false)
+  report "export: cofib normalize top" (match cubicalCofibNormalize env ctx (for' (feq j j) φv) with
+    | some e => e == ftop | none => false)
+  report "export: cofib entails" (cubicalCofibEntails env ctx (fand (feq i i0) φv) φv)
+  report "export: cofib does not entail" (!cubicalCofibEntails env ctx φv (fand (feq i i0) φv))
+  report "export: whnf step PathP.app" (cubicalWhnfCoreStep env ctx (pAt i0) == some a)
+  report "export: whnf step stuck" (cubicalWhnfCoreStep env ctx (pAt i) == none)
+
   -- IsOne irrelevance
   let ctxO := ctx.mkLocalDecl ⟨`_hoas_o1⟩ `o1 (IsOne φv) |>.mkLocalDecl ⟨`_hoas_o2⟩ `o2 (IsOne φv)
   expectDefEq "IsOne irrelevance" env ctxO (hoasVar "o1") (hoasVar "o2")
