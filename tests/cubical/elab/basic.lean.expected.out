@@ -19,6 +19,7 @@ fields:
   Point.y : α
 constructor:
   Point.mk.{u} {α : Type u} (x y : α) : Point α
-basic.lean:45:7: error(lean.unknownIdentifier): Unknown constant `Point.noConfusion`
+Point.noConfusion.{w, u} {α : Type u} {P : Type w} {x y : Point α} (h : PathP (fun _ => Point α) x y) :
+  Point.noConfusionType P x y
 basic.lean:46:7: error(lean.unknownIdentifier): Unknown constant `Point.mk.injEq`
 basic.lean:49:4: error: (kernel) cubical mode: `Prop` and universes `Sort u` that may be `Prop` are not allowed, use `Type u`

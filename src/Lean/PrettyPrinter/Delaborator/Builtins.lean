@@ -1298,6 +1298,8 @@ def delabNamedPattern : Delab := do
 
 -- Sigma and PSigma delaborators
 def delabSigmaCore (sigma : Bool) : Delab := whenNotPPOption getPPExplicit <| whenPPOption getPPNotation do
+  -- the `×` notation is not available in cubical mode (no `Init`)
+  guard !(← getEnv).isCubical
   guard $ (← getExpr).getAppNumArgs == 2
   guard $ (← getExpr).appArg!.isLambda
   withAppArg do

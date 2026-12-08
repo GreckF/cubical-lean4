@@ -41,7 +41,7 @@ end Foo
 #check @Point.recOn
 #print Point
 
--- no `Prop`-based constructions
+-- `noConfusion` is over paths (noconfusion.lean); no `Prop`-based `injEq`
 #check Point.noConfusion
 #check Point.mk.injEq
 

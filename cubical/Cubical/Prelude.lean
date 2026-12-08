@@ -53,15 +53,15 @@ class OfNat (α : Type u) (_ : Nat) where
 instance instOfNatNat (n : Nat) : OfNat Nat n where
   ofNat := n
 
+/-- Dependent pairs (before the other types with several fields: their `c.inj` uses `Sigma`). -/
+structure Sigma {α : Type u} (β : α → Type v) where
+  fst : α
+  snd : β fst
+
 /-- Pairs. -/
 structure Prod (α : Type u) (β : Type v) where
   fst : α
   snd : β
-
-/-- Dependent pairs. -/
-structure Sigma {α : Type u} (β : α → Type v) where
-  fst : α
-  snd : β fst
 
 /-- Lists. -/
 inductive List (α : Type u) : Type u where

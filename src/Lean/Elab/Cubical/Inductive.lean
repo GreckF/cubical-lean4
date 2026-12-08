@@ -10,6 +10,7 @@ public import Lean.Elab.Inductive
 public import Lean.Meta.Cubical.Basic
 import Lean.Meta.DecLevel
 import Lean.Meta.Match.Cubical.Basic
+import Lean.Meta.Match.Cubical.NoConfusion
 
 /-!
 # The inductive command in cubical mode
@@ -25,7 +26,9 @@ constructor. `finalizeCtorTypeImpl` turns it into the kernel format `Cubical.Sub
 replaces the references to earlier constructors (auxiliary local declarations) by the constants.
 
 In cubical mode the auxiliary constructions are `recOn` and `casesOn` (for higher inductive types
-derived from `rec`, see `Lean.Meta.Match.Cubical.mkCasesOnHIT`), with motives in `Type u`.
+derived from `rec`, see `Lean.Meta.Match.Cubical.mkCasesOnHIT`), with motives in `Type u`, and for
+types without path constructors `noConfusionType`, `noConfusion` and `c.inj` over paths
+(`Lean.Meta.Match.Cubical.mkNoConfusionCubical`).
 -/
 
 public section
@@ -141,5 +144,7 @@ def mkAuxConstructionsImpl (declNames : Array Name) : MetaM Unit := do
     else
       mkCasesOnCubical n
     mkRecOnCubical n
+  for n in declNames do
+    Lean.Meta.Match.Cubical.mkNoConfusionCubical n
 
 end Lean.Elab.Cubical
