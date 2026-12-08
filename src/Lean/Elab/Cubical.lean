@@ -12,3 +12,4 @@ public import Lean.Elab.Cubical.Inductive
 public import Lean.Elab.Cubical.Syntax
 public import Lean.Elab.Cubical.BuiltinNotation
 public import Lean.Elab.Cubical.Command
+public import Lean.Elab.Cubical.Match
