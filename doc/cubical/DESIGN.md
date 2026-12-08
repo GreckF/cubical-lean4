@@ -79,8 +79,8 @@ universe of pretypes, like `SSetω`/`IUniv` in Cubical Agda. Fibrant types are `
 | `coe.{u}` | `(A : I → Type u) → (r s : I) → A r → A s` | axiom |
 | `hcom.{u}` | `{A : Type u} → (r s : I) → {φ : F} → (u : (i : I) → Partial φ A) → Sub A φ (u r) → A` | axiom |
 
-Installed later by `init_cubical_glue` (Sect. 5): `Glue`, `glue`, `unglue` and, if chosen,
-`hcomU`/`boxU` for composition in the universe.
+Installed later by `init_cubical_glue` (Sect. 5): `Glue`, `glue`, `unglue`, and `box`/`cap` for the
+elements of the formal composition `hcom {Type u}` in the universe.
 
 ### 2.1 Sorts and pretypes
 
@@ -147,7 +147,7 @@ Write `⊤`/`⊥` for `F.top`/`F.bot`, `1` for `IsOne.one`.
 |---|---|---|
 | Pi `(x : A) → B` | [ABCFHL] Pi rule: `fun a => coe (fun i => B (coe A s i a)) r s (f (coe A s r a))` | pointwise |
 | `PathP A a b` | [ABCFHL] Path rule via `hcom` in `A` with faces `j=0 ↦ coe … a`, `j=1 ↦ coe … b` | pointwise in `j` with faces extended by `j=0`, `j=1` |
-| `Type u` (`Sort`) | `coe (fun _ => Type u) r s A ↦ A` | Sect. 5 (Glue / `hcomU`) |
+| `Type u` (`Sort`) | `coe (fun _ => Type u) r s A ↦ A` | formal (stuck), Sect. 5 |
 | structure (incl. `Sigma`, `Prod`, records; one ctor, no indices, eta) | field-wise, dependent fields via `coe` on the filler line | field-wise, dependent fields via `com` |
 | non-indexed, non-higher inductive | pushes through the constructor of the whnf'd argument (telescope coercion) | if `cap` and, under each clause of `φ`, `u i 1` whnf to the same constructor `c`: `c (hcom/com of the fields)`; otherwise stuck |
 | HIT (has path ctors) | Sect. 4.4 | formal `T.hcom` (Sect. 4.3) |
@@ -314,22 +314,75 @@ Precise data produced by the kernel for an `inductDecl` in cubical mode:
 
 ## 5. Glue and the universe
 
-`init_cubical_glue` is a second kernel command, run in the cubical prelude once the prelude has
-defined `Sigma`, `Cubical.isContr`, `Cubical.fiber`, `Cubical.isEquiv`, `Cubical.Equiv`
-(as `structure`s / `def`s with exactly the shapes listed in `src/kernel/cubical_glue.cpp`, which
-the kernel checks, like `check_eq_type` for `Quot`) and any library lemma the Kan rules need
-(e.g. `Cubical.coeEquiv : (A : I → Type u) → (r s : I) → Equiv (A r) (A s)`; the kernel only
-checks its *type*, so its proof is ordinary checked prelude code). It installs
+Implemented in `src/kernel/cubical_glue.{h,cpp}` (registered as the `"glue"` `cubical_extension`).
+
+### 5.1 Prelude shapes checked by `init_cubical_glue`
+
+`init_cubical_glue` (`lean_kernel_init_cubical_glue`, Lean: `Lean.Kernel.Environment.initCubicalGlue`
+in `src/Lean/Cubical/Kernel.lean`) is a second kernel command. It requires the following constants
+(exact number of universe parameters; types and values are compared with the expected ones by
+definitional equality, so notation such as `Cubical.Path` may be used; binder infos are ignored):
+
+* `Sigma.{u,v}`: structure (1 constructor `Sigma.mk`, 2 parameters, no indices, not recursive),
+  `Sigma : {α : Type u} → (α → Type v) → Type (max u v)`,
+  `Sigma.mk : {α : Type u} → {β : α → Type v} → (fst : α) → β fst → Sigma β`;
+* `Cubical.isContr.{u} : Type u → Type u := fun A => Sigma (fun (x : A) => (y : A) → PathP (fun _ => A) x y)`
+  (definition);
+* `Cubical.fiber.{u,v} : {A : Type u} → {B : Type v} → (A → B) → B → Type (max u v) :=
+  fun f y => Sigma (fun x => PathP (fun _ => B) (f x) y)` (definition);
+* `Cubical.isEquiv.{u,v} : {A : Type u} → {B : Type v} → (A → B) → Type (max u v) :=
+  fun f => (y : B) → isContr (fiber f y)` (definition);
+* `Cubical.Equiv.{u,v}`: structure, `Equiv : Type u → Type v → Type (max u v)`,
+  `Equiv.mk : {A : Type u} → {B : Type v} → (toFun : A → B) → isEquiv toFun → Equiv A B`
+  (parameters explicit or implicit);
+* `Cubical.coeIsEquiv.{u} : (A : I → Type u) → (r s : I) → isEquiv (fun (a : A r) => coe A r s a)`
+  (any non-axiom constant; only its type is checked).
+
+The prelude (`cubical/Cubical/Prelude.lean`, `cubical/Cubical/Glue.lean`) defines them, proves
+`idIsEquiv` and `coeIsEquiv := coe (fun i => isEquiv (coe A i s)) s r (idIsEquiv (A s))`, then runs
+`init_cubical_glue`.
+
+### 5.2 Installed constants (axioms, recognised by name; users cannot add axioms)
 
 * `Glue.{u} : (A : Type u) → {φ : F} → (T : Partial φ (Type u)) →
-  PartialP φ (fun o => Equiv (T o) A) → Type u`, `Glue A T e ↦ T 1` if `φ ≡ ⊤`;
-* `glue : {A φ T e} → (t : PartialP φ T) → Sub A φ (fun o => (e o).fun (t o)) → Glue A T e`,
-  `glue t a ↦ t 1` if `φ ≡ ⊤`;
-* `unglue : {A φ T e} → Glue A T e → A`, `unglue (glue t a) ↦ outS a`,
-  `unglue x ↦ (e 1).fun x` if `φ ≡ ⊤`; eta for `Glue`;
-* `coe`/`hcom` for `Glue` per [ABCFHL] Sect. 2 (Cartesian Glue/"V" rules), and composition in the
-  universe either via `Glue` (CCHM style) or a formal `hcomU` per [ABCFHL]; the kernel owner of
-  Sect. 5 decides and documents it here.
+  (e : PartialP φ (fun o => Equiv (T o) A)) → Type u`; `Glue A T e ↦ T 1` if `φ ≡ ⊤`.
+* `glue.{u} : {A φ T e} → (t : PartialP φ T) → Sub A φ (fun o => (e o).toFun (t o)) → Glue A T e`;
+  `glue t a ↦ t 1` if `φ ≡ ⊤`.
+* `unglue.{u} : {A φ T e} → Glue A T e → A`; `unglue (glue t a) ↦ outS a`;
+  `unglue x ↦ (e 1).toFun x` if `φ ≡ ⊤`.
+* Eta: at type `Glue A T e`, if one side is a `glue`, `x ≡ y` iff `unglue x ≡ unglue y` and
+  `x ≡ y` under `φ`.
+
+**Universe: formal composition.** `hcom {Type u} r s {φ} B A` is *not* reduced to a `Glue` type: it
+stays a (stuck) type former, as in [ABCFHL] / redtt / cooltt. Reason: a `Glue` presentation needs
+the face `r = s ↦ (A, id)` to be stable under substitution, and then the equivalence proofs on
+`φ ∧ r = s` (`coeIsEquiv B s s` vs. a proof for the identity) would have to agree strictly, which
+they do not without regularity. Its elements are given by
+* `box.{u} : {r s : I} → {φ : F} → {B : (i : I) → Partial φ (Type u)} → {A : Sub (Type u) φ (B r)} →
+  (b : PartialP φ (B s)) → Sub (outS A) φ (fun o => coe (fun i => B i o) s r (b o)) →
+  hcom {Type u} r s B A`; `box b a ↦ outS a` if `r ≡ s`, `↦ b 1` if `φ ≡ ⊤`;
+* `cap.{u} : {r s φ B A} → hcom {Type u} r s B A → outS A`; `cap (box b a) ↦ outS a`,
+  `cap x ↦ x` if `r ≡ s`, `cap x ↦ coe (fun i => B i 1) s r x` if `φ ≡ ⊤`;
+* eta as for `Glue` (`cap` for `unglue`, `box` for `glue`).
+
+### 5.3 Kan operations ([ABCFHL] Sect. 2, Cartesian, no regularity)
+
+Faces `r = s` are added to the tubes wherever needed so that every reduct is stable under a later
+restriction (no rule relies on `coe r r` being reduced *before* it is applied).
+
+* `hcom` in `Glue A T e` (fixed `φ`): `glue (fun o => hcom {T o} r s tube cap)
+  (inS (hcom {A} r s [ψ ↦ unglue (tube i), φ ↦ (e o).toFun (hcom {T o} r i tube cap)] (unglue cap)))`.
+* `hcom` in `hcom {Type u} r s B A` (formal): the same with `cap`/`box`, `f = coe (B · o) s r`, and an
+  extra face `r = s ↦ hcom {outS A} r' i tube cap`.
+* `coe` along `x. Glue A_x T_x e_x` from `r` to `s` on `M`: with `ψ = ∀x. φ_x`,
+  `P = com (x. A_x) r s [ψ ↦ x. unglue (coe (y. T_y 1) r x M)] (unglue M)`, and under `φ_s`, `R` the
+  extension in the (contractible) fiber of `(e_s 1).toFun` over `P` of the partial fiber element
+  `[ψ ↦ (coe (y. T_y 1) r s M, refl), r = s ↦ (M, refl)]` (an `hcom` 0→1 in the fiber whose tube is
+  the contraction); result `glue (fun _ => R.1) (inS (hcom {A_s} 1 0 [φ_s ↦ R.2, r = s ↦ P] P))`.
+* `coe` along `x. hcom {Type u} r_x s_x {φ_x} B_x A_x`: the same with `ψ = ∀x. φ_x ∨ r_x = s_x`,
+  `cap`/`box`, `coe` along the original line under `ψ`, equivalence `coeIsEquiv (B_s · o) s r`, and
+  extra faces `r_s = s_s` in the fiber extension and in the final `hcom`.
+* `coe` along the constant line `Type u` is the identity (K1).
 
 `ua`, `univalence` are library theorems.
 
