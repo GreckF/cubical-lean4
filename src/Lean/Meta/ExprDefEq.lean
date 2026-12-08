@@ -2554,6 +2554,7 @@ private def whnfCoreAtDefEq (e : Expr) : MetaM Expr := do
   else
     whnfCore e
 
+set_option compiler.ignoreBorrowAnnotation true in
 /--
 Cubical definitional equality rules (`doc/cubical/DESIGN.md`, Sect. 6): restriction under `IsOne`
 binders, cofibration equivalence, `IsOne` irrelevance, `Sub`/`PathP` eta. Implemented in

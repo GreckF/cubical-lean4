@@ -12,6 +12,7 @@ public section
 
 namespace Lean.Meta.Cubical
 
+set_option compiler.ignoreBorrowAnnotation true in
 /-- Implementation of `Lean.Meta.cubicalWhnfCoreStep?`. -/
 @[export lean_cubical_meta_whnf_core_step]
 def whnfCoreStepImpl (_e : Expr) : MetaM (Option Expr) :=

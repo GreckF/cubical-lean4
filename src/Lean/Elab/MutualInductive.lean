@@ -1204,6 +1204,7 @@ private def mkIndFVar2Const (views : Array InductiveView) (indFVars : Array Expr
 
 /-- Remark: `numVars <= numParams`. `numVars` is the number of context `variables` used in the inductive declaration,
    and `numParams` is `numVars` + number of explicit parameters provided in the declaration. -/
+set_option compiler.ignoreBorrowAnnotation true in
 /--
 Final processing of a constructor type (with parameters `params` instantiated) in cubical mode:
 references to earlier constructors and path-constructor boundaries are turned into their kernel
@@ -1212,6 +1213,7 @@ form (`doc/cubical/DESIGN.md`, Sect. 4.1). Implemented in `Lean.Elab.Cubical.Ind
 @[extern "lean_cubical_finalize_ctor_type"]
 opaque cubicalFinalizeCtorType : (levelNames : List Name) → (params : Array Expr) → (type : Expr) → MetaM Expr
 
+set_option compiler.ignoreBorrowAnnotation true in
 /--
 Auxiliary constructions (`casesOn`, `recOn`, ...) for inductive types in cubical mode. Implemented in
 `Lean.Elab.Cubical.Inductive`.

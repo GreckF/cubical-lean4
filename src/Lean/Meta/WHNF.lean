@@ -649,6 +649,7 @@ partial def consumeUnusedLet (e : Expr) (consumeNondep : Bool := false) : Expr :
   | .letE _ _ _ b nondep => if b.hasLooseBVars || (nondep && !consumeNondep) then e else consumeUnusedLet b consumeNondep
   | _ => e
 
+set_option compiler.ignoreBorrowAnnotation true in
 /--
 One reduction step of the cubical primitives and of the constants generated for higher inductive
 types (`doc/cubical/DESIGN.md`, Sect. 2.4 and 4). Implemented in `Lean.Meta.Cubical.WHNF`; only

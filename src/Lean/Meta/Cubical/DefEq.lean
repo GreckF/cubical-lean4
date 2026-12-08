@@ -12,6 +12,7 @@ public section
 
 namespace Lean.Meta.Cubical
 
+set_option compiler.ignoreBorrowAnnotation true in
 /-- Implementation of `Lean.Meta.cubicalIsDefEq?`. -/
 @[export lean_cubical_meta_is_def_eq]
 def isDefEqImpl (_t _s : Expr) : MetaM LBool :=

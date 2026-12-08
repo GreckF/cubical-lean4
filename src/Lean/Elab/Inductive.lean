@@ -199,6 +199,7 @@ private def reorderCtorArgs (ctorType : Expr) : MetaM Expr := do
       let binderNames := getArrowBinderNames (← instantiateMVars (← inferType C))
       return replaceArrowBinderNames r binderNames[*...bsPrefix.size]
 
+set_option compiler.ignoreBorrowAnnotation true in
 /--
 Converts the elaborated type of a constructor in cubical mode: a resulting type
 `Cubical.Sub (T ...) φ u` or `PathP ...` (`doc/cubical/DESIGN.md`, Sect. 6) becomes interval binders
