@@ -95,23 +95,17 @@ def finalizeCtorTypeImpl (levelNames : List Name) (params : Array Expr) (type : 
 def isPathCtor (env : Environment) (ctorName : Name) : Bool :=
   env.contains (ctorName.str "boundary")
 
-/-- `e` with the eliminator's universe parameter `u` replaced by `u+1` (motives in `Type u`). -/
-private def shiftElimLevel (elimLevel : Name) (e : Expr) : Expr :=
-  e.instantiateLevelParams [elimLevel] [mkLevelSucc (mkLevelParam elimLevel)]
-
 private def addAuxRecursor (decl : DefinitionVal) : MetaM Unit := do
   addDecl (.defnDecl decl)
   setReducibleAttribute decl.name
   modifyEnv fun env => markAuxRecursor env decl.name
   modifyEnv fun env => addProtected env decl.name
 
-/-- `T.recOn` with motive in `Type u`. -/
+/-- `T.recOn` (the recursor's motive is already in `Type u`, DESIGN 4.6). -/
 def mkRecOnCubical (indName : Name) : MetaM Unit := do
   let .recInfo recInfo ← getConstInfo (mkRecName indName) | return
-  let some elimLevel := recInfo.levelParams.head? | return
-  let recType := shiftElimLevel elimLevel recInfo.type
-  forallTelescope recType fun xs t => do
-    let e := shiftElimLevel elimLevel (.const recInfo.name (recInfo.levelParams.map (.param ·)))
+  forallTelescope recInfo.type fun xs t => do
+    let e := Expr.const recInfo.name (recInfo.levelParams.map (.param ·))
     let e := mkAppN e xs
     let AC := xs.size - recInfo.numMinors - recInfo.numIndices - 1
     let vs := xs[*...AC] ++ xs[(AC + recInfo.numMinors)...(AC + recInfo.numMinors + 1 + recInfo.numIndices)] ++
@@ -120,15 +114,11 @@ def mkRecOnCubical (indName : Name) : MetaM Unit := do
     let value ← mkLambdaFVars vs e
     addAuxRecursor (← mkDefinitionValInferringUnsafe (mkRecOnName indName) recInfo.levelParams type value .abbrev)
 
-/-- `T.casesOn` with motive in `Type u` (only for types without path constructors). -/
+/-- `T.casesOn` for types without path constructors (motive in `Type u`, read from the recursor). -/
 def mkCasesOnCubical (indName : Name) : MetaM Unit := do
-  let .recInfo recInfo ← getConstInfo (mkRecName indName) | return
-  let some elimLevel := recInfo.levelParams.head? | return
   let decl ← ofExceptKernelException (mkCasesOnImp (← getEnv).toKernelEnv indName)
   let .defnDecl val := decl | return
-  addAuxRecursor { val with
-    type := shiftElimLevel elimLevel val.type
-    value := shiftElimLevel elimLevel val.value }
+  addAuxRecursor val
 
 set_option compiler.ignoreBorrowAnnotation true in
 /-- Implementation of `Lean.Elab.Command.cubicalMkAuxConstructions`. -/

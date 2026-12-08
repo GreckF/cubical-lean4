@@ -1422,10 +1422,20 @@ public:
             expr C_app            = mk_app(mk_app(info.m_C, info.m_indices), info.m_major);
             expr rec_ty           = mk_pi(info.m_major, C_app);
             rec_ty                = mk_pi(info.m_indices, rec_ty);
-            rec_ty                = mk_pi(minors, rec_ty);
-            rec_ty                = mk_pi(Cs, rec_ty);
-            rec_ty                = mk_pi(m_params, rec_ty);
-            rec_ty                = infer_implicit(rec_ty, true /* strict */);
+            if (m_cubical) {
+                /* Boundaries of path constructors mention earlier minor premises; keep all minor
+                   premises explicit anyway. */
+                rec_ty            = infer_implicit(rec_ty, true /* strict */);
+                rec_ty            = mk_pi(minors, rec_ty);
+                rec_ty            = mk_pi(Cs, rec_ty);
+                rec_ty            = mk_pi(m_params, rec_ty);
+                rec_ty            = infer_implicit(rec_ty, m_nparams + nmotives, true /* strict */);
+            } else {
+                rec_ty            = mk_pi(minors, rec_ty);
+                rec_ty            = mk_pi(Cs, rec_ty);
+                rec_ty            = mk_pi(m_params, rec_ty);
+                rec_ty            = infer_implicit(rec_ty, true /* strict */);
+            }
             recursor_rules rules  = mk_rec_rules(d_idx, Cs, minors, minor_idx);
             name rec_name         = mk_rec_name(m_ind_types[d_idx].get_name());
             names rec_lparams     = get_rec_lparams();

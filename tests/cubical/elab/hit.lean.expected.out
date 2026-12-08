@@ -1,6 +1,6 @@
 S1.loop : I → S1
 @S1.rec : {motive : S1 → Type u_1} →
-  {base : motive S1.base} →
+  (base : motive S1.base) →
     ((i : I) → Sub (motive (S1.loop i)) ((F.eq i i0).or (F.eq i i1)) (sys (fun o => base) fun o => base)) →
       (t : S1) → motive t
 Circle.loop : I → Circle

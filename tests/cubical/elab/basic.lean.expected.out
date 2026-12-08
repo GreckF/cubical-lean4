@@ -9,9 +9,9 @@ Bool.false
 @Point.rec : {α : Type u_2} →
   {motive : Point α → Type u_1} → ((x y : α) → motive { x := x, y := y }) → (t : Point α) → motive t
 @Point.casesOn : {α : Type u_2} →
-  {motive : Point α → Type (u_1 + 1)} → (t : Point α) → ((x y : α) → motive { x := x, y := y }) → motive t
+  {motive : Point α → Type u_1} → (t : Point α) → ((x y : α) → motive { x := x, y := y }) → motive t
 @Point.recOn : {α : Type u_2} →
-  {motive : Point α → Type (u_1 + 1)} → (t : Point α) → ((x y : α) → motive { x := x, y := y }) → motive t
+  {motive : Point α → Type u_1} → (t : Point α) → ((x y : α) → motive { x := x, y := y }) → motive t
 structure Point.{u} (α : Type u) : Type u
 number of parameters: 1
 fields:
