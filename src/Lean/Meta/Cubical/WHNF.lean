@@ -7,6 +7,7 @@ module
 
 prelude
 public import Lean.Meta.Cubical.Basic
+import Lean.Cubical.Kernel
 
 /-!
 # Cubical reduction in `Meta`
@@ -14,16 +15,12 @@ public import Lean.Meta.Cubical.Basic
 The structural rules of DESIGN Sect. 2.4 (`outS`/`inS`, `PathP.app`/`PathP.lam`, path endpoints,
 `sys`, `coe r r`, `hcom r r`, `hcom` with `φ = ⊤`) are implemented here, so that they also work on
 terms with metavariables. Everything else (type-directed Kan operations, higher inductive types,
-Glue) is delegated to the kernel reducer (`kernelWhnfCoreStep`).
+Glue) is delegated to the kernel reducer (`Lean.Kernel.cubicalWhnfCoreStep`).
 -/
 
 public section
 
 namespace Lean.Meta.Cubical
-
-/-- The kernel's one-step cubical reducer (`src/kernel/cubical.cpp`). -/
-@[extern "lean_cubical_whnf_core_step"]
-opaque kernelWhnfCoreStep (env : Kernel.Environment) (lctx : LocalContext) (e : Expr) : Option Expr
 
 /-- Calls the kernel reducer on `e` (with metavariables instantiated; `none` if any remain). -/
 def kernelStep? (e : Expr) : MetaM (Option Expr) := do
@@ -34,8 +31,8 @@ def kernelStep? (e : Expr) : MetaM (Option Expr) := do
     -- The kernel cannot type free variables whose types contain metavariables.
     let lctx ← instantiateLCtxMVars lctx
     if lctx.any (fun d => d.type.hasMVar || (d.value?.any (·.hasMVar))) then return none
-    return kernelWhnfCoreStep (← getEnv).toKernelEnv lctx e
-  return kernelWhnfCoreStep (← getEnv).toKernelEnv lctx e
+    return Kernel.cubicalWhnfCoreStep (← getEnv).toKernelEnv lctx e
+  return Kernel.cubicalWhnfCoreStep (← getEnv).toKernelEnv lctx e
 
 /-- `f a₁ … aₙ` applied to the extra arguments `args[n:]`. -/
 private def withExtra (r : Expr) (args : Array Expr) (n : Nat) : Expr :=

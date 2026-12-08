@@ -32,22 +32,6 @@ public section
 namespace Lean.Elab.Cubical
 open Meta Lean.Meta.Cubical
 
-def boundaryBinderName : Name := `_cubical_boundary
-def ctorFVarPrefix : Name := `_cubical_ctor
-
-/-- `(fun (_cubical_boundary : Partial.{u} φ X) => X) p` -/
-def mkBoundaryMarker (u : Level) (X φ p : Expr) : Expr :=
-  mkApp (.lam boundaryBinderName (mkApp2 (mkConst PartialName [u]) φ X) X .default) p
-
-/-- Recognizes `mkBoundaryMarker`; returns `(u, X, φ, p)`. -/
-def boundaryMarker? (e : Expr) : Option (Level × Expr × Expr × Expr) :=
-  match e with
-  | .app (.lam n d X _) p =>
-    if n == boundaryBinderName && d.isAppOfArity PartialName 2 then
-      some (d.getAppFn.constLevels!.headD Level.zero, X, d.appFn!.appArg!, p)
-    else none
-  | _ => none
-
 /--
 Curries a path type `PathP A a b` into an interval binder (recursively for higher paths), collecting
 the boundary faces; `k` receives the interval variables and the faces once the type is not a path
@@ -61,8 +45,10 @@ partial def curryPath (X : Expr) (faces : Array (Expr × Expr)) (ivars : Array E
     let A := X'.getArg! 0
     let a := X'.getArg! 1
     let b := X'.getArg! 2
-    withLocalDeclD (Name.mkSimple s!"i{ivars.size + 1}") mkI fun i => do
-      let faces := faces.map fun (φ, v) => (φ, mkPathPApp u A a b v i)
+    let name := ["i", "j", "k", "l"][ivars.size]?.getD s!"i{ivars.size}"
+    withLocalDeclD (Name.mkSimple name) mkI fun i => do
+      let faces := faces.map fun (φ, v) =>
+        (φ, if v.isAppOfArity PathPLamName 2 then (mkApp v.appArg! i).headBeta else mkPathPApp u A a b v i)
       let faces := faces ++ #[(mkFEq i mkI0, a), (mkFEq i mkI1, b)]
       curryPath (mkApp A i).headBeta faces (ivars.push i) k
   else
@@ -72,6 +58,8 @@ set_option compiler.ignoreBorrowAnnotation true in
 /-- Implementation of `Lean.Elab.Command.cubicalElabCtorType`. -/
 @[export lean_cubical_elab_ctor_type]
 def elabCtorTypeImpl (indFVar : Expr) (type : Expr) : MetaM Expr := do
+  -- removes the boundary markers coming from the types of earlier constructors
+  let type ← Core.betaReduce type
   forallTelescope type fun xs body => do
     if body.isAppOfArity SubName 3 then
       let u := body.getAppFn.constLevels!.headD Level.zero

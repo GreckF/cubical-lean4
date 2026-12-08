@@ -7,6 +7,7 @@ module
 
 prelude
 public import Lean.Elab.Command
+import Lean.Cubical.Kernel
 import Lean.Meta.Reduce
 import Lean.Elab.Term
 public import Lean.Elab.Cubical.Syntax
@@ -24,8 +25,6 @@ public section
 namespace Lean.Elab.Cubical
 open Command
 
-@[extern "lean_kernel_init_cubical"]
-private opaque kernelInitCubical (env : Kernel.Environment) : Except Kernel.Exception Kernel.Environment
 
 /-- Replaces the environment by the result of a kernel command that only adds constants. -/
 def applyKernelCommand (f : Kernel.Environment → Except Kernel.Exception Kernel.Environment) :
@@ -47,7 +46,7 @@ def applyKernelCommand (f : Kernel.Environment → Except Kernel.Exception Kerne
     unless env.header.moduleNames.isEmpty && env.constants.foldStage2 (fun n _ _ => n + 1) 0 == 0 do
       throwError "`init_cubical` requires an environment without any constant (a cubical development \
         must start with `prelude` and must not import `Init`)"
-    applyKernelCommand kernelInitCubical
+    applyKernelCommand Kernel.Environment.initCubical
 
 @[builtin_command_elab Parser.Command.init_cubical_glue] def elabInitCubicalGlue : CommandElab := fun _ =>
   liftCoreM do

@@ -146,6 +146,10 @@ def isDefEqImpl (t s : Expr) : MetaM LBool := do
   if t == s then return .undef
   retypeSortMVar t s
   retypeSortMVar s t
+  if let some t' ← unfoldCtorFVarBoundary? t then
+    return Bool.toLBool (← Meta.isExprDefEqAux t' s)
+  if let some s' ← unfoldCtorFVarBoundary? s then
+    return Bool.toLBool (← Meta.isExprDefEqAux t s')
   if t.isLambda || s.isLambda then
     let r ← isDefEqPartial? t s
     if r != .undef then return r

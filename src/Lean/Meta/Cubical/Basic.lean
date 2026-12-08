@@ -293,4 +293,36 @@ def isTop? (φ : Expr) : MetaM (Option Bool) := do
 def isTop (φ : Expr) : MetaM Bool :=
   return (← isTop? φ) == some true
 
+/-! ## Path constructors during elaboration (see `Lean.Elab.Cubical.Inductive`) -/
+
+def boundaryBinderName : Name := `_cubical_boundary
+def ctorFVarPrefix : Name := `_cubical_ctor
+
+/-- `(fun (_cubical_boundary : Partial.{u} φ X) => X) p` -/
+def mkBoundaryMarker (u : Level) (X φ p : Expr) : Expr :=
+  mkApp (.lam boundaryBinderName (mkApp2 (mkConst PartialName [u]) φ X) X .default) p
+
+/-- Recognizes `mkBoundaryMarker`; returns `(u, X, φ, p)`. -/
+def boundaryMarker? (e : Expr) : Option (Level × Expr × Expr × Expr) :=
+  match e with
+  | .app (.lam n d X _) p =>
+    if n == boundaryBinderName && d.isAppOfArity PartialName 2 then
+      some (d.getAppFn.constLevels!.headD Level.zero, X, d.appFn!.appArg!, p)
+    else none
+  | _ => none
+
+/--
+`c δ r⃗` for an earlier path constructor `c` of the declaration being elaborated (an auxiliary
+local declaration whose type ends in a boundary marker), reduced to its boundary if the boundary
+cofibration holds.
+-/
+def unfoldCtorFVarBoundary? (e : Expr) : MetaM (Option Expr) := do
+  let .fvar fvarId := e.getAppFn | return none
+  unless ctorFVarPrefix.isPrefixOf fvarId.name do return none
+  let some decl ← fvarId.findDecl? | return none
+  let some type ← observing? (instantiateForall decl.type e.getAppArgs) | return none
+  let some (_, _, φ, p) := boundaryMarker? type | return none
+  unless ← isTop φ do return none
+  return mkApp p mkIsOneOne
+
 end Lean.Meta.Cubical
