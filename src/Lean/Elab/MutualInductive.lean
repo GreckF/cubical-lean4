@@ -1204,6 +1204,21 @@ private def mkIndFVar2Const (views : Array InductiveView) (indFVars : Array Expr
 
 /-- Remark: `numVars <= numParams`. `numVars` is the number of context `variables` used in the inductive declaration,
    and `numParams` is `numVars` + number of explicit parameters provided in the declaration. -/
+/--
+Final processing of a constructor type (with parameters `params` instantiated) in cubical mode:
+references to earlier constructors and path-constructor boundaries are turned into their kernel
+form (`doc/cubical/DESIGN.md`, Sect. 4.1). Implemented in `Lean.Elab.Cubical.Inductive`.
+-/
+@[extern "lean_cubical_finalize_ctor_type"]
+opaque cubicalFinalizeCtorType : (levelNames : List Name) → (params : Array Expr) → (type : Expr) → MetaM Expr
+
+/--
+Auxiliary constructions (`casesOn`, `recOn`, ...) for inductive types in cubical mode. Implemented in
+`Lean.Elab.Cubical.Inductive`.
+-/
+@[extern "lean_cubical_mk_aux_constructions"]
+opaque cubicalMkAuxConstructions : (declNames : Array Name) → MetaM Unit
+
 private def replaceIndFVarsWithConsts (views : Array InductiveView) (indFVars : Array Expr) (levelNames : List Name)
     (numVars : Nat) (numParams : Nat) (indTypes : List InductiveType) (applyVariables : Bool := true) : TermElabM (List InductiveType) :=
   let indFVar2Const := mkIndFVar2Const views indFVars levelNames
@@ -1216,6 +1231,7 @@ private def replaceIndFVarsWithConsts (views : Array InductiveView) (indFVars : 
           else match indFVar2Const[e]? with
             | none   => none
             | some c => if applyVariables then mkAppN c (params.extract 0 numVars) else c
+        let type ← if (← getEnv).isCubical then cubicalFinalizeCtorType levelNames params type else pure type
         instantiateMVars (← mkForallFVars params type)
       return { ctor with type }
     return { indType with ctors }
@@ -1627,6 +1643,9 @@ private def mkInductiveDecl (vars : Array Expr) (elabs : Array InductiveElabStep
 
 private def mkAuxConstructions (declNames : Array Name) : TermElabM Unit := do
   let env ← getEnv
+  if env.isCubical then
+    cubicalMkAuxConstructions declNames
+    return
   let hasEq   := env.contains ``Eq
   let hasHEq  := env.contains ``HEq
   let hasUnit := env.contains ``PUnit
@@ -1658,7 +1677,8 @@ private def elabInductiveViews (vars : Array Expr) (elabs : Array InductiveElabS
     -- This might be too coarse, consider reconsidering on construction-by-construction basis
     withoutExporting (when := view0.ctors.any (isPrivateName ·.declName)) do
       mkAuxConstructions (elabs.map (·.view.declName))
-      unless view0.isClass do
+      -- `SizeOf` and injectivity theorems are `Prop`-based and not generated in cubical mode.
+      unless view0.isClass || (← getEnv).isCubical do
         mkSizeOfInstances view0.declName
         IndPredBelow.mkBelow view0.declName
         for e in elabs do

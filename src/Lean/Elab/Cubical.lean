@@ -8,3 +8,4 @@ module
 prelude
 public import Lean.Meta.Cubical.WHNF
 public import Lean.Meta.Cubical.DefEq
+public import Lean.Elab.Cubical.Inductive

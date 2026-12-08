@@ -200,6 +200,15 @@ private def reorderCtorArgs (ctorType : Expr) : MetaM Expr := do
       return replaceArrowBinderNames r binderNames[*...bsPrefix.size]
 
 /--
+Converts the elaborated type of a constructor in cubical mode: a resulting type
+`Cubical.Sub (T ...) φ u` or `PathP ...` (`doc/cubical/DESIGN.md`, Sect. 6) becomes interval binders
+and a boundary marker that reduces to `T ...`, so that the analyses of the inductive command see an
+ordinary constructor. Implemented in `Lean.Elab.Cubical.Inductive`.
+-/
+@[extern "lean_cubical_elab_ctor_type"]
+opaque cubicalElabCtorType : (indFVar : Expr) → (type : Expr) → MetaM Expr
+
+/--
   Elaborate constructor types.
 
   Remark: we check whether the resulting type is correct, and the parameter occurrences are consistent, but
@@ -210,10 +219,30 @@ private def reorderCtorArgs (ctorType : Expr) : MetaM Expr := do
 private def elabCtors (indFVars : Array Expr) (params : Array Expr) (r : ElabHeaderResult) : TermElabM (List Constructor) :=
   withRef r.view.ref do
   withExplicitToImplicit params do
-  let indFVar := r.indFVar
-  let indFamily ← isInductiveFamily params.size indFVar
-  r.view.ctors.toList.mapM fun ctorView =>
+  go r.view.ctors.toList #[]
+where
+  /-
+  In cubical mode, a constructor may refer to the constructors preceding it (in its boundary, see
+  `doc/cubical/DESIGN.md`, Sect. 4.1). They are available as auxiliary local declarations, which
+  `cubicalFinalizeCtorType` replaces by the constants.
+  -/
+  go (ctorViews : List CtorView) (acc : Array Constructor) : TermElabM (List Constructor) := do
+    match ctorViews with
+    | [] => return acc.toList
+    | ctorView :: ctorViews =>
+      let ctor ← elabCtor ctorView
+      if (← getEnv).isCubical then
+        let type ← instantiateForall ctor.type params
+        let fvarId : FVarId := ⟨`_cubical_ctor ++ ctor.name⟩
+        let lctx := (← getLCtx).mkAuxDecl fvarId (Name.mkSimple ctor.name.getString!) type ctor.name
+        withLCtx lctx (← getLocalInstances) do
+          go ctorViews (acc.push ctor)
+      else
+        go ctorViews (acc.push ctor)
+  elabCtor (ctorView : CtorView) : TermElabM Constructor :=
+    let indFVar := r.indFVar
     withoutExporting (when := isPrivateName ctorView.declName) do
+    let indFamily ← isInductiveFamily params.size indFVar
     let (binders, paramInfoOverrides) ← elabParamInfoUpdates params ctorView.binders.getArgs (fun _ => pure true)
     Term.withAutoBoundImplicit <| Term.elabBinders binders fun ctorParams =>
       withRef ctorView.ref do
@@ -229,6 +258,7 @@ private def elabCtors (indFVars : Array Expr) (params : Array Expr) (r : ElabHea
             trace[Elab.inductive] "elabType {ctorView.declName} : {type}"
             Term.synthesizeSyntheticMVars (postpone := .yes)
             let type ← instantiateMVars type
+            let type ← if (← getEnv).isCubical then cubicalElabCtorType indFVar type else pure type
             let type ← checkParamOccs type
             trace[Elab.inductive] "checkParamOccs {ctorView.declName} : {type}"
             forallTelescopeReducing type fun _ resultingType => do
@@ -269,12 +299,12 @@ private def elabCtors (indFVars : Array Expr) (params : Array Expr) (r : ElabHea
         /- We must abstract `extraCtorParams` and `ctorParams` simultaneously to make
             sure we do not create auxiliary metavariables. -/
         let type ← mkForallFVars (extraCtorParams ++ ctorParams) type
-        let type ← reorderCtorArgs type
+        -- `reorderCtorArgs` would beta-reduce the boundary of a path constructor.
+        let type ← if (← getEnv).isCubical then pure type else reorderCtorArgs type
         let type ← mkForallFVars params type
         let type := type.updateForallBinderInfos (params |>.map (fun param => paramInfoOverrides[param]?.map Prod.snd) |>.toList)
         trace[Elab.inductive] "{ctorView.declName} : {type}"
         return { name := ctorView.declName, type }
-where
   /--
   Ensures that the arguments to recursive occurrences of the type family being defined match the
   parameters from the inductive definition.
