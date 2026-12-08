@@ -498,8 +498,8 @@ public:
        constructors. `t : T ps ix` becomes `tᴰ : motive ix t`. ---- */
 
     [[noreturn]] void throw_bad_boundary(name const & c, expr const & t) {
-        throw kernel_exception(m_env, sstream() << "invalid boundary for path constructor '" << c
-                               << "', it is not a constructor term; unsupported subterm: " << t);
+        throw kernel_exception(m_env, sstream() << "invalid constructor '" << c
+                               << "', its boundary is not a constructor term; unsupported subterm: " << t);
     }
 
     /* `motive ix t` for `ty = T ps ix`. */
@@ -522,6 +522,31 @@ public:
         buffer<expr> sargs;
         get_app_args(*sub, sargs);
         return mk_outS(m_elim_level, sargs[0], sargs[1], sargs[2], app);
+    }
+
+    /* `fun j => motive ix (p @ j)` for `p : PathP (fun _ => T ps ix) a b` (`pargs` are the `PathP` arguments). */
+    expr mk_path_motive(expr const & P, buffer<expr> const & pargs, expr const & p) {
+        buffer<expr> ix;
+        size_t idx = get_I_indices(whnf(binding_body(pargs[0])), ix);
+        expr j = mk_local_decl("j", mk_interval_type());
+        expr pj = mk_path_app(head(const_levels(P)), pargs[0], pargs[1], pargs[2], p, j);
+        return mk_lambda(j, mk_app(mk_app(m_rec_infos[idx].m_C, ix), pj));
+    }
+
+    /* Translation of an argument `a : PathP (fun _ => T ps ix) x y` of a constructor. */
+    expr hit_D_path(expr a, expr const & dom, name_map<expr> const & ihs, name const & c) {
+        a = head_beta_mdata(a);
+        if (is_fvar(a)) {
+            if (expr const * ih = ihs.find(fvar_name(a)))
+                return *ih;
+        } else if (is_cubical_prim_head(a, cubical_prim::PathPLam) && get_app_num_args(a) == 2) {
+            buffer<expr> pargs;
+            expr dom_w = whnf(dom);
+            expr P = get_app_args(dom_w, pargs);
+            expr j = mk_local_decl("j", mk_interval_type());
+            return mk_path_lam(m_elim_level, mk_path_motive(P, pargs, a), mk_lambda(j, hit_D(mk_app(app_arg(a), j), ihs, c)));
+        }
+        throw_bad_boundary(c, a);
     }
 
     expr hit_D_fun(expr const & a, expr const & dom, name_map<expr> const & ihs, name const & c) {
@@ -562,6 +587,8 @@ public:
                 fields.push_back(a);
                 if (is_rec_argument(dom))
                     ihs2.push_back(hit_D_fun(a, dom, ihs, c));
+                else if (is_path_rec_argument(dom))
+                    ihs2.push_back(hit_D_path(a, dom, ihs, c));
                 else if (mentions_ih_var(a, ihs))
                     throw_bad_boundary(c, a);
             }
@@ -609,6 +636,19 @@ public:
                 optional<expr> Mj = motive_app(head_beta_mdata(mk_app(A, j)), mk_app({fn, A, r, j, a}));
                 if (!Mj) throw_bad_boundary(c, t);
                 return mk_coe(u, mk_lambda(j, *Mj), r, s, hit_D(a, ihs, c));
+            }
+            break;
+        case cubical_prim::PathPApp:
+            if (args.size() == 5) {
+                expr p = head_beta_mdata(args[3]);
+                if (!is_fvar(p)) throw_bad_boundary(c, t);
+                expr const * ih = ihs.find(fvar_name(p));
+                if (!ih) throw_bad_boundary(c, t);
+                buffer<expr> pargs;
+                expr p_ty = whnf(m_lctx.get_local_decl(p).get_type());
+                expr P = get_app_args(p_ty, pargs);
+                if (!is_path_rec_argument(mk_app(P, pargs))) throw_bad_boundary(c, t);
+                return mk_path_app(u, mk_path_motive(P, pargs, p), hit_D(pargs[1], ihs, c), hit_D(pargs[2], ihs, c), *ih, args[4]);
             }
             break;
         case cubical_prim::OutS:
@@ -833,6 +873,20 @@ public:
         return is_valid_ind_app(t);
     }
 
+    /** \brief Cubical mode: `t` is `PathP (fun _ => T ps ix) a b` (a path-typed recursive argument), where the
+        datatypes being declared do not occur in `ix`, `a`, `b`. */
+    bool is_path_rec_argument(expr const & t0) {
+        if (!m_cubical) return false;
+        expr t = whnf(t0);
+        if (!is_cubical_prim_head(t, cubical_prim::PathP) || get_app_num_args(t) != 3) return false;
+        buffer<expr> args;
+        get_app_args(t, args);
+        expr const & A = args[0];
+        if (!is_lambda(A) || has_loose_bvars(binding_body(A))) return false;
+        if (!is_valid_ind_app(whnf(binding_body(A)))) return false;
+        return !has_ind_occ(args[1]) && !has_ind_occ(args[2]);
+    }
+
     /** \brief Check if \c t contains only positive occurrences of the inductive datatypes being declared. */
     void check_positivity(expr t, name const & cnstr_name, size_t arg_idx) {
         t = whnf(t);
@@ -846,6 +900,8 @@ public:
             check_positivity(instantiate(binding_body(t), local), cnstr_name, arg_idx);
         } else if (is_valid_ind_app(t)) {
             // recursive argument
+        } else if (is_path_rec_argument(t)) {
+            // path-typed recursive argument (cubical mode)
         } else {
             throw kernel_exception(m_env, sstream() << "arg #" << (arg_idx + 1) << " of '" << cnstr_name << "' "
                                    "contains a non valid occurrence of the datatypes being declared");
@@ -1130,7 +1186,7 @@ public:
                     } else {
                         expr l = mk_local_decl_for(t);
                         b_u.push_back(l);
-                        if (is_rec_argument(binding_domain(t)))
+                        if (is_rec_argument(binding_domain(t)) || is_path_rec_argument(binding_domain(t)))
                             u.push_back(l);
                         t = instantiate(binding_body(t), l);
                     }
@@ -1142,9 +1198,23 @@ public:
                 expr intro_app  = mk_app(mk_app(mk_constant(cnstr_name, m_levels), m_params), b_u);
                 C_app = mk_app(C_app, intro_app);
                 /* populate v using u */
+                name_map<expr> ihs_so_far;
                 for (size_t i = 0; i < u.size(); i++) {
                     expr u_i    = u[i];
                     expr u_i_ty = whnf(infer_type(u_i));
+                    if (is_path_rec_argument(u_i_ty)) {
+                        /* `ih : PathP (fun j => motive ix (p @ j)) aᴰ bᴰ` */
+                        buffer<expr> pargs;
+                        expr const & P = get_app_args(u_i_ty, pargs);
+                        expr M = mk_path_motive(P, pargs, u_i);
+                        expr v_i_ty = mk_pathp(m_elim_level, M, hit_D(pargs[1], ihs_so_far, cnstr_name),
+                                               hit_D(pargs[2], ihs_so_far, cnstr_name));
+                        local_decl u_i_decl = m_lctx.get_local_decl(fvar_name(u_i));
+                        expr v_i = mk_local_decl(u_i_decl.get_user_name().append_after("_ih"), v_i_ty, binder_info());
+                        v.push_back(v_i);
+                        ihs_so_far.insert(fvar_name(u_i), v_i);
+                        continue;
+                    }
                     buffer<expr> xs;
                     while (is_pi(u_i_ty)) {
                         expr x = mk_local_decl_for(u_i_ty);
@@ -1160,6 +1230,7 @@ public:
                     local_decl u_i_decl = m_lctx.get_local_decl(fvar_name(u_i));
                     expr v_i    = mk_local_decl(u_i_decl.get_user_name().append_after("_ih"), v_i_ty, binder_info());
                     v.push_back(v_i);
+                    ihs_so_far.insert(fvar_name(u_i), v_i);
                 }
                 expr minor_ty;
                 if (path_cnstr const * pc = get_path_cnstr(cnstr_name)) {
@@ -1235,7 +1306,7 @@ public:
                 } else {
                     expr l = mk_local_decl_for(t);
                     b_u.push_back(l);
-                    if (is_rec_argument(binding_domain(t)))
+                    if (is_rec_argument(binding_domain(t)) || is_path_rec_argument(binding_domain(t)))
                         u.push_back(l);
                     t = instantiate(binding_body(t), l);
                 }
@@ -1245,6 +1316,18 @@ public:
             for (size_t i = 0; i < u.size(); i++) {
                 expr u_i    = u[i];
                 expr u_i_ty = whnf(infer_type(u_i));
+                if (is_path_rec_argument(u_i_ty)) {
+                    /* `PathP.lam (fun j => T.rec … (p @ j))` */
+                    buffer<expr> pargs;
+                    expr const & P = get_app_args(u_i_ty, pargs);
+                    buffer<expr> ix;
+                    size_t idx = get_I_indices(whnf(binding_body(pargs[0])), ix);
+                    expr j = mk_local_decl("j", mk_interval_type());
+                    expr pj = mk_path_app(head(const_levels(P)), pargs[0], pargs[1], pargs[2], u_i, j);
+                    v.push_back(mk_path_lam(m_elim_level, mk_lambda(j, mk_app(mk_app(Cs[idx], ix), pj)),
+                                            mk_lambda(j, mk_rec_app(idx, Cs, minors, ix, pj))));
+                    continue;
+                }
                 buffer<expr> xs;
                 while (is_pi(u_i_ty)) {
                     expr x = mk_local_decl_for(u_i_ty);

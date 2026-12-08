@@ -263,7 +263,7 @@ Precise data produced by the kernel for an `inductDecl` in cubical mode:
   `b` partial elements again) or `absurd`; terms `t : T ps ix` are recursive variables (possibly
   applied), earlier constructors applied to the declaration's own parameters and levels,
   `hcom {T ps ix'} r s ψ tube (inS t)`, `coe (fun j => T ps (ix j)) r s t`, `outS (inS t)`,
-  `sys … o`. `mdata` and beta-redexes are allowed. Anything else is rejected with "not a
+  `sys … o`, `PathP.app p r` for a path-typed recursive field `p`. `mdata` and beta-redexes are allowed. Anything else is rejected with "not a
   constructor term". Constructors are checked in declaration order (across a mutual block), each
   one in a scratch environment containing the earlier ones and their boundaries.
 * **Recursor**: in cubical mode *every* recursor's motive is `(ix) → T ps ix → Type u`, i.e.
@@ -304,9 +304,13 @@ Precise data produced by the kernel for an `inductDecl` in cubical mode:
   (tube and cap); on `T.transpX {ps r} q⃗ r' s' y` the index lines and `y` are coerced along the
   parameter line and the index is corrected in the same way.
   `m_claims_inductive(T)` iff `T.hcom` exists.
-* Not supported yet: path-typed recursive fields (`p : PathP (fun _ => T) x y`, needed for
-  `squash : (p q : x ≡ y) → p ≡ q`), HITs with nested occurrences, formal operations for nested
-  inductive families.
+* **Path-typed recursive fields** `p : PathP (fun _ => T ps ix) a b` (constant line, `T` not
+  occurring in `ix`, `a`, `b`) are strictly positive. Their inductive hypothesis is
+  `p_ih : PathP (fun j => motive ix (PathP.app p j)) aᴰ bᴰ` (in the same position as other ihs), the
+  recursor rule supplies `PathP.lam (fun j => T.rec … (PathP.app p j))`, and boundaries may use
+  `PathP.app p r` (translated to `PathP.app p_ih r`). A constructor argument of path type in a
+  boundary must be such a field or a `PathP.lam`.
+* Not supported yet: HITs with nested occurrences, formal operations for nested inductive families.
 
 ## 5. Glue and the universe
 
