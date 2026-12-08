@@ -448,7 +448,7 @@ expr type_checker::infer_pi_cubical(buffer<expr> const & sorts, expr const & s) 
 }
 
 void type_checker::check_sort_cubical(expr const & e) {
-    if (!is_not_zero(sort_level(e)))
+    if (!is_not_zero(sort_level(e)) && !(m_allowed_sort && is_equivalent(*m_allowed_sort, sort_level(e))))
         throw kernel_exception(env(), "cubical mode: `Prop` and universes `Sort u` that may be `Prop` are not allowed, "
                                "use `Type u`");
 }
