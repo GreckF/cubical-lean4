@@ -1202,8 +1202,6 @@ private def mkIndFVar2Const (views : Array InductiveView) (indFVars : Array Expr
     m := m.insert indFVar (mkConst view.declName levelParams)
   return m
 
-/-- Remark: `numVars <= numParams`. `numVars` is the number of context `variables` used in the inductive declaration,
-   and `numParams` is `numVars` + number of explicit parameters provided in the declaration. -/
 set_option compiler.ignoreBorrowAnnotation true in
 /--
 Final processing of a constructor type (with parameters `params` instantiated) in cubical mode:
@@ -1221,6 +1219,8 @@ Auxiliary constructions (`casesOn`, `recOn`, ...) for inductive types in cubical
 @[extern "lean_cubical_mk_aux_constructions"]
 opaque cubicalMkAuxConstructions : (declNames : Array Name) → MetaM Unit
 
+/-- Remark: `numVars <= numParams`. `numVars` is the number of context `variables` used in the inductive declaration,
+   and `numParams` is `numVars` + number of explicit parameters provided in the declaration. -/
 private def replaceIndFVarsWithConsts (views : Array InductiveView) (indFVars : Array Expr) (levelNames : List Name)
     (numVars : Nat) (numParams : Nat) (indTypes : List InductiveType) (applyVariables : Bool := true) : TermElabM (List InductiveType) :=
   let indFVar2Const := mkIndFVar2Const views indFVars levelNames
