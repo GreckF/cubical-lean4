@@ -25,3 +25,7 @@ fun i => Bool.true
 Int.pos 2
 Int.neg 1
 fun i => Int.pos 1
+fun B n s pt pf i => pf.app i
+fun i j => { fst := S1.loop i, snd := S1.loop j }
+fun i => S1.loop i
+fun {A B} f a b i => (Trunc.inc (f a)).squash (Trunc.inc (f b)) i

@@ -145,3 +145,37 @@ def Int.succ : Int → Int
 #reduce Int.negate (Int.negate (Int.pos 2))
 #reduce Int.succ (Int.neg 2)
 #reduce fun (i : I) => Int.succ (Int.posneg i)
+
+-- nested splits in a path-constructor case are compiled in path mode
+def suspBoolInd (B : Susp Bool → Type) (n : B .north) (s : B .south)
+    (pt : PathP (fun i => B (.merid .true i)) n s) (pf : PathP (fun i => B (.merid .false i)) n s) :
+    (x : Susp Bool) → B x
+  | .north => n
+  | .south => s
+  | .merid .true i => pt i
+  | .merid .false i => pf i
+
+#reduce fun (B : Susp Bool → Type) n s pt pf (i : I) => suspBoolInd B n s pt pf (Susp.merid Bool.false i)
+
+-- two higher inductive scrutinees
+def pair : S1 → S1 → Prod S1 S1
+  | .base, y => (.base, y)
+  | .loop i, .base => (.loop i, .base)
+  | .loop i, .loop j => (.loop i, .loop j)
+
+#reduce fun (i j : I) => pair (S1.loop i) (S1.loop j)
+
+-- recursion with a higher inductive argument varying in the recursive calls
+def windN : Nat → S1 → S1
+  | .zero, x => x
+  | .succ n, .base => windN n .base
+  | .succ n, .loop i => windN n (.loop i)
+
+#reduce fun (i : I) => windN 2 (S1.loop i)
+
+def Trunc.map {A B : Type u} (f : A → B) : Trunc A → Trunc B
+  | .inc a => .inc (f a)
+  | .squash x y i => .squash (Trunc.map f x) (Trunc.map f y) i
+
+#reduce fun {A B : Type} (f : A → B) (a b : A) (i : I) =>
+  Trunc.map f (Trunc.squash (Trunc.inc a) (Trunc.inc b) i)

@@ -94,3 +94,6 @@ def dep : (b : Bool) → P b
   | .false => Bool.true
 
 #reduce dep Bool.true
+
+-- the result type is inferred when there is no expected type
+#reduce (match Nat.succ Nat.zero with | .zero => Bool.true | .succ _ => Bool.false)

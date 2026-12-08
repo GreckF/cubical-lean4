@@ -15,3 +15,4 @@ fun x x_1 => Nat.rec (motive := fun x => Nat → Nat) (fun x => x) (fun n n_ih x
 List.cons Bool.false (List.cons Bool.true List.nil)
 6
 3
+Bool.false

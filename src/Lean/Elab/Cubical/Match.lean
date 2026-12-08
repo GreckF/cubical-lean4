@@ -732,8 +732,9 @@ partial def split (P : Problem) (y : Expr) (isRec : Bool) : M Expr := do
                 let r ← try matchPats (cl.pats.map some) P'.lhs catch _ => pure MatchRes.fail
                 if let MatchRes.done bs := r then
                   for (id, x) in bs do
-                    if x.isFVar && (← x.fvarId!.getDecl).userName.hasMacroScopes then
-                      lctx := lctx.setUserName x.fvarId! id.getId
+                    if let .fvar xId := x then
+                      if (← xId.getDecl).userName.hasMacroScopes then
+                        lctx := lctx.setUserName xId id.getId
             try
               withLCtx lctx (← getLocalInstances) <| checkBoundary ref (fun c => do
                   let at_ ← whnf (restrictTo c boundaryVal)
@@ -905,11 +906,13 @@ def elabCubicalMatchCore (discrs : Array Syntax) (alts : Array Syntax) (expected
   unless stx[1].isNone && stx[2].isNone do
     throwError "cubical `match`: `(generalizing := …)` and `(motive := …)` are not supported"
   tryPostponeIfNoneOrMVar expectedType?
-  let some expectedType := expectedType?
-    | throwError "cubical `match`: the expected type must be known"
-  let expectedType ← instantiateMVars expectedType
-  if expectedType.getAppFn.isMVar then
-    throwError "cubical `match`: the expected type must be known"
+  let expectedType ← match expectedType? with
+    | some e => instantiateMVars e
+    | none => pure (mkSort Level.one)  -- placeholder, replaced below
+  -- unknown result type: a non-dependent `Type ?u`
+  let expectedType ← if expectedType?.isNone || expectedType.getAppFn.isMVar then
+      mkFreshExprMVar (mkSort (mkLevelSucc (← mkFreshLevelMVar)))
+    else pure expectedType
   let discrs ← stx[3].getSepArgs.mapM fun d => do
     unless d[0].isNone do throwErrorAt d "cubical `match`: `h : e` discriminants are not supported"
     pure d[1]
