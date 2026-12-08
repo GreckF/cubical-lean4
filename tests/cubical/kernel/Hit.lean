@@ -70,7 +70,7 @@ def testS1 (env : Kernel.Environment) : IO Kernel.Environment := do
   expectDefEq "S1: rec base" env ctx (S1rec l0 idC idMb idMl base) base
   expectDefEq "S1: rec (loop i)" env ctx (S1rec l0 idC idMb idMl (loop i)) (loop i)
   expectDefEq "S1: rec (loop i0)" env ctx (S1rec l0 idC idMb idMl (loop i0)) base
-  expectType "S1: rec at Type 1" env ctx (S1rec l1 (lam "t" S1 fun _ => typ) N (lam "i" I fun i => inS l1 typ (bd i) N) (loop i)) (typ l1)
+  expectType "S1: rec at Type 1" env ctx (S1rec l1 (lam "t" S1 fun _ => typ) N (lam "i" I fun i => inS l1 typ (bd i) N) (loop i)) typ
   -- hcom in S1 is formal
   let tube := lam "k" I fun k => cpart (feq j i0) (loop k)
   let h := hcom l0 S1 i0 i1 (feq j i0) tube (inS l0 S1 (feq j i0) base)
@@ -200,38 +200,38 @@ def testQ (env : Kernel.Environment) : IO Kernel.Environment := do
 
 /-! ## Set truncation (path-typed recursive fields, two-dimensional constructor) -/
 
-def ST (A : Expr) : Expr := mkApp (cst `ST) A
-def stinc (A a : Expr) : Expr := mkApp2 (cst `ST.inc) A a
-def stline (A : Expr) : Expr := cline (ST A)
+def STr (A : Expr) : Expr := mkApp (cst `STr) A
+def stinc (A a : Expr) : Expr := mkApp2 (cst `STr.inc) A a
+def stline (A : Expr) : Expr := cline (STr A)
 def pth (A x y : Expr) : Expr := PathP l0 (stline A) x y
 def at' (A x y p r : Expr) : Expr := papp l0 (stline A) x y p r
-/-- `sq x y p q i j : ST A [i=0 ↦ p j, i=1 ↦ q j, j=0 ↦ x, j=1 ↦ y]` -/
+/-- `sq x y p q i j : STr A [i=0 ↦ p j, i=1 ↦ q j, j=0 ↦ x, j=1 ↦ y]` -/
 def sqBd (A x y p q i j : Expr) : Expr :=
-  sys l0 (bd i) (bd j) (cpart (for' (bd i) (bd j)) (ST A)) (sys01 l0 i (ST A) (at' A x y p j) (at' A x y q j))
-    (sys01 l0 j (ST A) x y)
-def declST : Declaration := hitDecl [] 1 `ST (arrow typ typ)
-  [ctor `ST.inc (ipi "A" typ fun A => pi "a" A fun _ => ST A),
-   ctor `ST.sq (ipi "A" typ fun A => pi "x" (ST A) fun x => pi "y" (ST A) fun y =>
+  sys l0 (bd i) (bd j) (cpart (for' (bd i) (bd j)) (STr A)) (sys01 l0 i (STr A) (at' A x y p j) (at' A x y q j))
+    (sys01 l0 j (STr A) x y)
+def declSTr : Declaration := hitDecl [] 1 `STr (arrow typ typ)
+  [ctor `STr.inc (ipi "A" typ fun A => pi "a" A fun _ => STr A),
+   ctor `STr.sq (ipi "A" typ fun A => pi "x" (STr A) fun x => pi "y" (STr A) fun y =>
      pi "p" (pth A x y) fun p => pi "q" (pth A x y) fun q => pi "i" I fun i => pi "j" I fun j =>
-     Sub l0 (ST A) (for' (bd i) (bd j)) (sqBd A x y p q i j))]
+     Sub l0 (STr A) (for' (bd i) (bd j)) (sqBd A x y p q i j))]
 
 def testST (env : Kernel.Environment) : IO Kernel.Environment := do
-  let env ← expectOk "ST: declaration (path-typed recursive fields)" env declST
+  let env ← expectOk "STr: declaration (path-typed recursive fields)" env declSTr
   let p := hoasVar "p"; let q2 := hoasVar "q2"
-  let ctx := mkLCtx [("i", I), ("j", I), ("A", typ), ("a", A), ("x", ST A), ("y", ST A), ("p", pth A x y), ("q2", pth A x y)]
-  let sq (x y p q i j : Expr) := mkAppN (cst `ST.sq) #[A, x, y, p, q, i, j]
-  expectDefEq "ST: sq x y p q i0 j ≡ p j" env ctx (sq x y p q2 i0 j) (at' A x y p j)
-  expectDefEq "ST: sq x y p q i j0 ≡ x" env ctx (sq x y p q2 i i0) x
+  let ctx := mkLCtx [("i", I), ("j", I), ("A", typ), ("a", A), ("x", STr A), ("y", STr A), ("p", pth A x y), ("q2", pth A x y)]
+  let sq (x y p q i j : Expr) := mkAppN (cst `STr.sq) #[A, x, y, p, q, i, j]
+  expectDefEq "STr: sq x y p q i0 j ≡ p j" env ctx (sq x y p q2 i0 j) (at' A x y p j)
+  expectDefEq "STr: sq x y p q i j0 ≡ x" env ctx (sq x y p q2 i i0) x
   -- identity by recursion
-  let C := lam "t" (ST A) fun _ => ST A
+  let C := lam "t" (STr A) fun _ => STr A
   let mi := lam "a" A fun a => stinc A a
-  let msq := lam "x" (ST A) fun x => lam "y" (ST A) fun y => lam "p" (pth A x y) fun _ => lam "q" (pth A x y) fun _ =>
-    lam "xih" (ST A) fun xi => lam "yih" (ST A) fun yi => lam "pih" (pth A xi yi) fun pi' => lam "qih" (pth A xi yi) fun qi =>
-    lam "i" I fun i => lam "j" I fun j => inS l0 (ST A) (for' (bd i) (bd j)) (sq xi yi pi' qi i j)
-  let r (t : Expr) := mkAppN (cst `ST.rec [l0]) #[A, C, mi, msq, t]
-  expectType "ST: identity by recursion type checks" env ctx (r (sq x y p q2 i j)) (ST A)
+  let msq := lam "x" (STr A) fun x => lam "y" (STr A) fun y => lam "p" (pth A x y) fun _ => lam "q" (pth A x y) fun _ =>
+    lam "xih" (STr A) fun xi => lam "yih" (STr A) fun yi => lam "pih" (pth A xi yi) fun pi' => lam "qih" (pth A xi yi) fun qi =>
+    lam "i" I fun i => lam "j" I fun j => inS l0 (STr A) (for' (bd i) (bd j)) (sq xi yi pi' qi i j)
+  let r (t : Expr) := mkAppN (cst `STr.rec [l0]) #[A, C, mi, msq, t]
+  expectType "STr: identity by recursion type checks" env ctx (r (sq x y p q2 i j)) (STr A)
   let recPath (pp : Expr) := plam l0 (stline A) (lam "k" I fun k => r (at' A x y pp k))
-  expectDefEq "ST: rec (sq x y p q i j)" env ctx (r (sq x y p q2 i j)) (sq (r x) (r y) (recPath p) (recPath q2) i j)
+  expectDefEq "STr: rec (sq x y p q i j)" env ctx (r (sq x y p q2 i j)) (sq (r x) (r y) (recPath p) (recPath q2) i j)
   return env
 
 /-! ## Torus (two-dimensional constructor) -/
@@ -384,4 +384,3 @@ def main : IO Unit := do
   testNegative env
   summary
 
-#eval main
