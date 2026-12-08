@@ -1,0 +1,49 @@
+match_errors.lean:23:2: error: boundary mismatch: the case for
+  S1.loop i
+does not agree with the case for
+  S1.base
+on the face i = i0:
+  this case gives
+  Bool.false
+  but the boundary requires
+  Bool.true
+match_errors.lean:30:2: error: boundary mismatch: the case for
+  Susp.merid Bool.false i✝
+does not agree with the case for
+  Susp.south
+on the face i✝ = i1:
+  this case gives
+  Susp.north
+  but the boundary requires
+  Susp.south
+match_errors.lean:36:2: error: boundary mismatch: the case for
+  Susp.merid Bool.false i✝
+does not agree with the case for
+  Susp.north
+on the face i✝ = i0:
+  this case gives
+  Bool.false
+  but the boundary requires
+  Bool.true
+match_errors.lean:40:2: error: missing cases:
+  S1.loop i✝
+match_errors.lean:46:2: error: redundant alternative
+match_errors.lean:50:2: error: structural recursion on argument 1: the argument
+  k
+of the recursive call
+  notStructural k
+is not a recursive field of the split
+match_errors.lean:55:4: error: structural recursion in cubical mode: the recursive `match` must be the whole body of the definition (use equations `| pat => rhs` or `:= match x with …`)
+match_errors.lean:64:72: error: pattern matching on
+  v
+of type
+  Vec A (n.add n)
+the index
+  n.add n
+is not a variable or a constructor pattern over distinct variables; unifying it is not supported
+match_errors.lean:70:2: error: missing cases:
+  Vec.cons a✝ v✝
+match_errors.lean:74:4: error: invalid pattern: `Bool.zero` is not a constructor
+match_errors.lean:79:2: error: pattern matching in cubical mode: the type
+  I
+must be a type in `Type u`

@@ -285,8 +285,19 @@ def shouldUseWF (preDefs : Array PreDefinition) : Bool :=
     preDef.termination.decreasingBy?.isSome
 
 
+set_option compiler.ignoreBorrowAnnotation true in
+/--
+Cubical mode: checks that pattern matches compiled with structural recursion are bodies of their
+definitions. Implemented in `Lean.Elab.Cubical.Match`.
+-/
+@[extern "lean_cubical_check_pre_def_value"]
+opaque cubicalCheckPreDefValue : (value : Expr) → MetaM Unit
+
 def addPreDefinitions (docCtx : LocalContext × LocalInstances) (preDefs : Array PreDefinition) :
     TermElabM Unit := withLCtx {} {} do
+  if (← getEnv).isCubical then
+    for preDef in preDefs do
+      withRef preDef.ref <| cubicalCheckPreDefValue (← instantiateMVars preDef.value)
   profileitM Exception "process pre-definitions" (← getOptions) do
     withTraceNode `Elab.def.processPreDef (fun _ => return m!"process pre-definitions") do
       for preDef in preDefs do

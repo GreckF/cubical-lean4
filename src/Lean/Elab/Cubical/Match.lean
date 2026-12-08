@@ -68,6 +68,24 @@ structure RecInfo where
   /-- Recursive fields (possibly applied) and their inductive hypotheses. -/
   ihs : Array (Expr × Expr) := #[]
 
+/--
+Boundary condition of a path-constructor case compiled in *path mode*: the case tree computes a
+(nested) path whose endpoints are the boundary, and the leaves abstract the dimensions `dims`.
+-/
+structure Bnd where
+  dims : Array Expr
+  φ : Expr
+  /-- `u : Partial φ inner` -/
+  u : Expr
+  inner : Expr
+  /-- The constructor term and its boundary `c.boundary … 1`, for error messages. -/
+  cApp : Expr
+  ctorBoundary : Expr
+
+def Bnd.map (b : Bnd) (f : Expr → Expr) : Bnd :=
+  { b with φ := f b.φ, u := f b.u, inner := f b.inner, cApp := f b.cApp,
+           ctorBoundary := f b.ctorBoundary }
+
 structure Problem where
   lhs : Array Expr
   goal : Expr
@@ -79,14 +97,18 @@ structure Problem where
   /-- Variables replaced by a split. -/
   dead : Array FVarId := #[]
   rec? : Option RecInfo := none
+  bnd? : Option Bnd := none
 
 structure Ctx where
   clauses : Array MatchClause
   used : IO.Ref (Array Nat)
+  /-- Number of splits so far. -/
+  splits : IO.Ref Nat
 
 abbrev M := ReaderT Ctx TermElabM
 
 def recursionTag : Name := `cubicalStructuralRecursion
+def boundaryTag : Name := `cubicalBoundaryMismatch
 
 def throwRecErr (msg : MessageData) : MetaM α :=
   throwError (MessageData.tagged recursionTag msg)
@@ -341,15 +363,63 @@ partial def diffMsg (a b : Expr) (fuel : Nat := 16) : MetaM MessageData := do
         return ← diffMsg as[k]! bs[k]! (fuel - 1)
     return report
 
-def checkBoundary (ref : Syntax) (cApp boundaryVal : Expr) (φ u v : Expr) : MetaM Unit := do
+/--
+Checks `v ≡ u 1` under each clause of `φ`. `header cl` describes the mismatch on the face `cl`.
+-/
+def checkBoundary (ref : Syntax) (header : Lean.Meta.Cubical.Clause → MetaM MessageData)
+    (φ u v : Expr) : MetaM Unit := do
   let some dnf ← toDNF φ | return
   for cl in dnf do
     let a := restrictTo cl v
     let b := restrictTo cl (mkApp u mkIsOneOne)
     unless ← withNewMCtxDepth (isDefEq a b) do
-      let at_ ← whnf (restrictTo cl boundaryVal)
-      throwErrorAt ref m!"boundary mismatch: the case for{indentExpr cApp}\ndoes not agree with \
-        the case for{indentExpr at_}\non the face {faceMsg cl}:{← diffMsg a b}"
+      throwErrorAt ref (MessageData.tagged boundaryTag m!"{← header cl}:{← diffMsg a b}")
+
+partial def untagBoundary : MessageData → MessageData
+  | .withContext c m => .withContext c (untagBoundary m)
+  | .withNamingContext c m => .withNamingContext c (untagBoundary m)
+  | .tagged n m => if n == boundaryTag then m else .tagged n (untagBoundary m)
+  | m => m
+
+/-- `φ` is the boundary `∂ dims` (so the case can be compiled as a nested path). -/
+def isStdBoundary (dims : Array Expr) (φ : Expr) : MetaM Bool := do
+  let faces := dims.flatMap fun i => #[(mkFEq i mkI0, i), (mkFEq i mkI1, i)]
+  return (← cofibEquiv φ (mkSystemCofib faces)) == some true
+
+private def pathLevel (A : Expr) : MetaM Level := do
+  decLevel (← getLevel A)
+
+/-- `fun dims => v` as nested `PathP.lam`s. -/
+def mkPathLams (dims : Array Expr) (v : Expr) : MetaM Expr := do
+  let mut v := v
+  for i in dims.reverse do
+    let T ← inferType v
+    let lvl ← pathLevel T
+    v := mkPathPLam lvl (← mkLambdaFVars #[i] T) (← mkLambdaFVars #[i] v)
+  return v
+
+/-- `p dims` as nested `PathP.app`s. -/
+def mkPathApps (p : Expr) (dims : Array Expr) : MetaM Expr := do
+  let mut p := p
+  for i in dims do
+    let T ← whnf (← inferType p)
+    unless T.isAppOfArity PathPName 3 do throwError "path type expected{indentExpr T}"
+    let .const _ us := T.getAppFn | unreachable!
+    p := mkPathPApp (us.headD Level.zero) (T.getArg! 0) (T.getArg! 1) (T.getArg! 2) p i
+  return p
+
+/-- The nested path type with line `inner` over `dims` whose endpoints are the faces of `u`. -/
+partial def mkPathGoal (dims : Array Expr) (u inner : Expr) (k : Nat := 0) : MetaM Expr := do
+  if h : k < dims.size then
+    let i := dims[k]
+    let T ← mkPathGoal dims u inner (k + 1)
+    let rest := dims.extract (k + 1) dims.size
+    let face (ε : Expr) : MetaM Expr := do
+      let c : Lean.Meta.Cubical.Clause := { subst := #[(i.fvarId!, ε)] }
+      mkPathLams rest (restrictTo c (mkApp u mkIsOneOne))
+    return mkPathP (← pathLevel T) (← mkLambdaFVars #[i] T) (← face mkI0) (← face mkI1)
+  else
+    return inner
 
 /-- Introduces `n` binders of `type` with fresh inaccessible names. -/
 partial def introFresh (type : Expr) (n : Nat) (k : Array Expr → Expr → M α) (acc : Array Expr := #[]) : M α := do
@@ -374,7 +444,8 @@ def computeToGen (P : Problem) (y : Expr) (patVars : Array Expr) (psFVars : FVar
     MetaM (Array Expr) := do
   let relevant := (collectFVars {} (← instantiateMVars (mkAppN P.goal
     (P.lhs ++ P.renames.map (·.2) ++ P.subst.map (·.2) ++
-      (P.rec?.map (·.ihs.flatMap fun (a, b) => #[a, b])).getD #[])))).fvarSet
+      (P.rec?.map (·.ihs.flatMap fun (a, b) => #[a, b])).getD #[] ++
+      (P.bnd?.map fun b => #[b.u, b.inner]).getD #[])))).fvarSet
   let mut deps : FVarIdSet := patVars.foldl (·.insert ·.fvarId!) ({} : FVarIdSet) |>.insert y.fvarId!
   let mut res := #[]
   for d in ← getLCtx do
@@ -487,12 +558,19 @@ partial def leaf (P : Problem) (cl : MatchClause) (bs : Array (Syntax × Expr)) 
   (← read).used.modify (·.push cl.idx)
   let binds := P.renames.map (fun (n, e) => (n, none, e)) ++ bs.map fun (id, e) => (id.getId, some id, e)
   withBindings binds fun lets vals => do
+    let goal := (P.bnd?.map (·.inner)).getD P.goal
     let e ← withRef cl.rhs do
-      let e ← elabTermEnsuringType cl.rhs P.goal
+      let e ← elabTermEnsuringType cl.rhs goal
       synthesizeSyntheticMVarsNoPostponing
       instantiateMVars e
     let e := e.replaceFVars lets vals
-    replaceRecCalls P e
+    let e ← replaceRecCalls P e
+    let some b := P.bnd? | return e
+    checkBoundary cl.ref (fun c => do
+        let at_ ← whnf (restrictTo c b.ctorBoundary)
+        return m!"boundary mismatch: the case for{indentD P.lhsMsg}\n\
+          does not agree with the case for{indentExpr at_}\non the face {faceMsg c}") b.φ b.u e
+    mkPathLams b.dims e
 
 partial def allCtorsConflict (y : Expr) : M Bool := do
   let yType ← whnf (← inferType y)
@@ -518,6 +596,7 @@ partial def isPatVar (y : Expr) (psFVars : FVarIdSet) (x : Expr) : MetaM Bool :=
   return !d.isLet && !d.isAuxDecl && x != y && !psFVars.contains d.fvarId
 
 partial def split (P : Problem) (y : Expr) (isRec : Bool) : M Expr := do
+  (← read).splits.modify (· + 1)
   let yType ← whnf (← inferType y)
   let notInd : MessageData := m!"cannot pattern match on{indentExpr y}\nof type{indentExpr yType}\n\
     which is not an inductive type"
@@ -596,7 +675,7 @@ partial def split (P : Problem) (y : Expr) (isRec : Bool) : M Expr := do
       | .conflict => finish (mkConst ``PUnit.unit [w])
       | .ok bindings =>
         let σ0 := bindings.push (y, cApp)
-        introGens toGen σ0 fun gens => do
+        let body' (pathMode : Bool) : M Expr := introGens toGen σ0 fun gens => do
           let σ := σ0 ++ toGen.zip gens
           let ks := σ.map (·.1)
           let vs := σ.map (·.2)
@@ -621,9 +700,22 @@ partial def split (P : Problem) (y : Expr) (isRec : Bool) : M Expr := do
             lhs := P.lhs.map app, goal := app P.goal, pos, renames,
             subst := P.subst.map fun (a, v) => (a, app v)
             dead := P.dead ++ (#[y] ++ patVars ++ toGen).map (·.fvarId!)
-            rec? := rec' }
+            rec? := rec', bnd? := P.bnd?.map (·.map app) }
+          if pathMode then
+            -- the boundary of the minor premise, at the generalised variables
+            let u := body.getArg! 2
+            let φ := body.getArg! 1
+            let uG := Expr.lam `o (mkIsOne φ) (mkAppN (mkApp u (.bvar 0)) gens) .default
+            let goal ← mkPathGoal dims uG P'.goal
+            let boundaryVal := mkApp (mkAppN (mkConst (s.ctor.str "boundary") us) (ps ++ ctorFields)) mkIsOneOne
+            let bnd : Bnd := { dims, φ, u := uG, inner := P'.goal, cApp := app cApp,
+                               ctorBoundary := app boundaryVal }
+            let sub ← compile { P' with goal, bnd? := some bnd }
+            return ← mkLambdaFVars gens (← mkPathApps sub dims)
           let used0 := (← (← read).used.get).size
+          let splits0 ← (← read).splits.get
           let sub ← compile P'
+          let isLeaf := splits0 == (← (← read).splits.get)
           let v ← mkLambdaFVars gens sub
           if s.isPath then
             let used := (← (← read).used.get)
@@ -633,9 +725,43 @@ partial def split (P : Problem) (y : Expr) (isRec : Bool) : M Expr := do
               | some i => (clauses[i]?.map (·.ref)).getD ref0
               | none => ref0
             let boundaryVal := mkApp (mkAppN (mkConst (s.ctor.str "boundary") us) (ps ++ ctorFields)) mkIsOneOne
-            let u := body.getArg! 2
-            checkBoundary ref cApp boundaryVal (body.getArg! 1) u v
-          finish v
+            -- name the variables as in the clause
+            let mut lctx ← getLCtx
+            if let some i := used[used0]? then
+              if let some cl := clauses[i]? then
+                let r ← try matchPats (cl.pats.map some) P'.lhs catch _ => pure MatchRes.fail
+                if let MatchRes.done bs := r then
+                  for (id, x) in bs do
+                    if x.isFVar && (← x.fvarId!.getDecl).userName.hasMacroScopes then
+                      lctx := lctx.setUserName x.fvarId! id.getId
+            try
+              withLCtx lctx (← getLocalInstances) <| checkBoundary ref (fun c => do
+                  let at_ ← whnf (restrictTo c boundaryVal)
+                  return m!"boundary mismatch: the case for{indentExpr cApp}\ndoes not agree with \
+                    the case for{indentExpr at_}\non the face {faceMsg c}")
+                (body.getArg! 1) (body.getArg! 2) v
+            catch ex =>
+              -- a single case cannot be fixed by propagating the boundary to the leaves
+              if isLeaf then
+                if let .error ref msg := ex then throw (.error ref (untagBoundary msg))
+              throw ex
+          return v
+        if s.isPath && P.bnd?.isNone then
+          let st ← (saveState : TermElabM _)
+          let used ← (← read).used.get
+          try
+            finish (← body' false)
+          catch ex =>
+            let isBnd := match ex with
+              | .error _ msg => msg.hasTag (· == boundaryTag)
+              | _ => false
+            unless isBnd && (← isStdBoundary dims (body.getArg! 1)) do throw ex
+            -- retry with the boundary propagated to the leaves (nested splits in the case)
+            (st.restore : TermElabM Unit)
+            (← read).used.set used
+            finish (← body' true)
+        else
+          finish (← body' false)
     minors := minors.push minor
     recType := b.instantiate1 minor
   return mkAppN (mkConst recVal.name recLevels) (ps ++ #[motive] ++ minors ++ ixs ++ #[y] ++ toGen)
@@ -643,6 +769,32 @@ partial def split (P : Problem) (y : Expr) (isRec : Bool) : M Expr := do
 end
 
 /-! ## Elaboration -/
+
+/-- Marks a `match` compiled with structural recursion; the value is the definition's arity. -/
+def recMatchKey : Name := `cubicalRecursiveMatch
+
+private def isRecMatchMData : Expr → Bool
+  | .mdata d _ => (d.find recMatchKey).isSome
+  | _ => false
+
+set_option compiler.ignoreBorrowAnnotation true in
+/--
+Implementation of `Lean.Elab.cubicalCheckPreDefValue`: a `match` compiled with structural recursion
+of `f` must be the body of `f` (its inductive hypotheses stand for `f`, not for the `match`).
+-/
+@[export lean_cubical_check_pre_def_value]
+def checkPreDefValueImpl (value : Expr) : MetaM Unit := do
+  let rec strip (e : Expr) (n : Nat) : Nat × Expr :=
+    match e with
+    | .lam _ _ b _ => strip b (n + 1)
+    | _ => (n, e)
+  let (_, body) := strip value 0
+  let inner := match body with
+    | .mdata d b => if (d.find recMatchKey).isSome then b else body
+    | _ => body
+  if (inner.find? isRecMatchMData).isSome then
+    throwError "structural recursion in cubical mode: the recursive `match` must be the whole body \
+      of the definition (use equations `| pat => rhs` or `:= match x with …`)"
 
 /-- Whether some identifier in `stx` may refer to `n`. -/
 partial def mentionsName (n : Name) (stx : Syntax) : Bool :=
@@ -718,7 +870,7 @@ def elabCubicalMatchCore (discrs : Array Syntax) (alts : Array Syntax) (expected
       let P := match rec? with
         | some r => { P0 with rec?, subst := r.args.map fun a => (a, a) }
         | none => P0
-      let e ← (compile P).run { clauses, used }
+      let e ← (compile P).run { clauses, used, splits := ← IO.mkRef 0 }
       let usedIdxs ← used.get
       for cl in clauses do
         unless usedIdxs.contains cl.idx do
@@ -734,7 +886,7 @@ def elabCubicalMatchCore (discrs : Array Syntax) (alts : Array Syntax) (expected
           unless (← inductiveOf? (← inferType args[k])).isSome do continue
           try
             let e ← run (some { fn, args, pos := k })
-            return e
+            return mkMData (KVMap.empty.insert recMatchKey (DataValue.ofNat args.size)) e
           catch ex =>
             if isRecErr ex then
               errs := errs.push ex

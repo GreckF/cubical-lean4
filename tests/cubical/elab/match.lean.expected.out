@@ -1,0 +1,17 @@
+def notb : Bool → Bool :=
+fun x => Bool.rec Bool.true Bool.false x
+Bool.false
+4
+Bool.true
+Bool.false
+Bool.true
+Bool.false
+fun a b => { fst := b, snd := a }
+def add : Nat → Nat → Nat :=
+fun x x_1 => Nat.rec (motive := fun x => Nat → Nat) (fun x => x) (fun n n_ih x => (n_ih x).succ) x_1 x
+5
+5
+2
+List.cons Bool.false (List.cons Bool.true List.nil)
+6
+3

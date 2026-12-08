@@ -407,31 +407,65 @@ restriction (no rule relies on `coe r r` being reduced *before* it is applied).
   `PathP …` sugar which the elaborator curries into interval binders).
 * Pattern matching (both `match` and top-level equations): Sect. 7.
 
-## 7. Pattern matching → eliminators (design)
+## 7. Pattern matching → eliminators
 
-Goal: `match`/equations over HITs and inductive families elaborate to `T.rec`/`T.casesOn`
+Goal: `match`/equations over HITs and inductive families elaborate to `T.rec`
 applications, **never** to Prop-based machinery.
 
-1. Clauses are compiled to a case tree as Lean does today (`Lean.Meta.Match`), but each split on
-   `x : T ps ix` produces a `T.casesOn` (derived from `T.rec`, minor premises in constructor
-   order, path constructors included). A clause for a path constructor `c δ i⃗` supplies the
-   minor premise `fun δ i⃗ => inS rhs`; the kernel checks the boundary, and the elaborator checks
-   it first (`Meta.isDefEq` under the restriction `φ`) to give the [CAgda] Sect. 4 error
-   message ("clause for `loop i` does not agree with clause for `base` at `i = 0`").
-2. **No clauses for `T.hcom` / `T.transpX` are generated**: the recursor's computation rules
+**Implementation (P).** `Lean.Meta.Match` is not used in cubical mode (it needs `Eq`, `HEq`,
+`PProd`, `Prop`-valued `noConfusion`). A dedicated clause compiler,
+`src/Lean/Elab/Cubical/Match.lean` (helpers in `src/Lean/Meta/Match/Cubical/Basic.lean`), is
+registered as an additional `builtin_term_elab` for `match` and `nomatch` (tried first, throws
+`unsupportedSyntax` outside cubical mode). Definitions by equations, `fun | …` and `nomatch` reach
+it through the usual macro expansion into `match`. It builds a case tree in the style of [CAgda]
+Sect. 4.3 directly as a term:
+
+1. Every split on `y : T ps ixs` is a `T.rec` application (not `casesOn`: minor premises bind the
+   inductive hypotheses, needed for recursion and for boundaries mentioning recursive arguments).
+   The motive is `fun ixs' y' => IxCase(ixs', Π gens → goal)` where `gens` are the variables whose
+   types depend on `y` or its index variables (generalisation; they are re-introduced in each minor
+   premise). Patterns are matched against the case tree's left-hand side as in [CAgda]/Cockx–Abel;
+   to make boundary conditions definitional, splitting is *uniform*: a variable is split in every
+   branch as soon as some clause has a constructor pattern at its position.
+2. A path constructor `c δ i⃗` gives the minor premise `fun δ ihs i⃗ => inS t`. Before the term is
+   built, `t` is compared with the boundary `uᴰ` on each clause of `φ` (restriction by
+   substitution); on failure the error names the clause, the face and the constructor of the
+   other side ("the case for `S1.loop i` does not agree with the case for `S1.base` on the face
+   `i = i0`", with the differing subterms). If the case itself splits further (e.g. `merid true i`,
+   `merid false i`) and `φ` is the boundary `∂ i⃗`, the case is compiled in *path mode*: the subtree
+   computes a nested `PathP` whose endpoints are the faces of `uᴰ`, each leaf is checked against the
+   (substituted) boundary and abstracted with `PathP.lam`, and the minor premise is
+   `inS (PathP.app … i⃗)`, which agrees with `uᴰ` definitionally by the endpoint rule of `PathP.app`.
+3. **No clauses for `T.hcom` / `T.transpX` are generated**: the recursor's computation rules
    (4.3, 4.5) already give `f (T.hcom …)` and `f (T.transpX …)` the behaviour of the clauses
-   that [CAgda] Sect. 4.2 generates. This is the reason we elaborate to eliminators instead of
-   to case trees with extra clauses.
-3. Recursion: structural recursion is elaborated to `T.rec` with the recursive calls replaced
-   by the inductive hypotheses (primitive recursion on one argument); nested structural
-   recursion via a `below`/`brecOn` construction built from `T.rec` without `PProd`/`Prop`.
-   Well-founded recursion is not available.
-4. Inductive families: index unification uses the proof-relevant, path-based unifier of
-   [CAgda] Sect. 4.3.1: generalise the scrutinee's indices with a path
-   `q : Path Ix ix (pattern-ix)`; solution = `J`/`coe`, injectivity = path `noConfusion`
-   (encode–decode, generated per inductive), conflict = path disjointness of constructors.
-5. Interval patterns are just variables; `i0`/`i1` patterns are not supported (use the
-   boundary). Clauses on `I` (e.g. `f : I → A`) are not supported.
+   that [CAgda] Sect. 4.2 generates.
+4. Recursion: if the `match` is the body of a definition `f` (its local context is `f`'s auxiliary
+   declaration followed by `f`'s arguments and its expected type is `f`'s result type) and the
+   right-hand sides mention `f`, each discriminant that is an argument of `f` is tried as the
+   recursive argument: the first split is on it, the motive generalises every other argument of `f`
+   that the recursive argument's type does not depend on, and recursive calls whose recursive
+   argument is a recursive field `x`, `x a⃗` (function-typed field) or `PathP.app p r` (path-typed
+   field) become `ih`, `ih a⃗`, `PathP.app ih r` applied to the generalised arguments; the remaining
+   arguments must be unchanged. The result is marked with `mdata`, and `addPreDefinitions` checks
+   (hook `Lean.Elab.cubicalCheckPreDefValue`) that a marked `match` is the whole body of its
+   definition. Only primitive recursion on one argument is supported (no `below`/course-of-values
+   recursion, no mutual recursion, no well-founded recursion).
+5. Inductive families: **definitional** index unification instead of the path-based unifier of
+   [CAgda] Sect. 4.3.1. An index of the scrutinee must be a variable or a constructor pattern over
+   distinct variables (not occurring in the parameters). The motive computes by case analysis on
+   the index (`IxCase`, a `rec` into `Type w` of the index type): constructors whose indices conflict
+   get `PUnit` (their minor premise is `PUnit.unit`; no clause needed), and pattern variables are
+   bound to the subterms of the constructor's indices (injectivity and solution). Rationale: the
+   path-based unifier solves equations by transport, and Cartesian `coe` has no regularity, so
+   e.g. `Vec.head (cons a v)` would not reduce to `a`; with `IxCase` it does. Indices that are not
+   patterns (e.g. `Vec A (n + n)`) are rejected with an error (no path-based fallback yet).
+6. `T.casesOn` for HITs is derived from `T.rec` (`mkCasesOnHIT`) when no boundary mentions an
+   inductive hypothesis (it is not expressible otherwise, e.g. for truncations); the clause compiler
+   does not need it. No path-based `noConfusion` is generated.
+7. Interval patterns are just variables; `i0`/`i1` patterns are not supported (use the
+   boundary). Clauses on `I` (e.g. `f : I → A`) and results in `SSet` are not supported. Not
+   supported either: `match (motive := …)`, `h : e` discriminants, `x@p` patterns, mutual and
+   nested inductive types.
 
 ## 8. Engineering protocol
 

@@ -1,0 +1,27 @@
+@S1.casesOn : {motive : S1 → Type u_1} →
+  (t : S1) →
+    (base : motive S1.base) →
+      ((i : I) → Sub (motive (S1.loop i)) ((F.eq i i0).or (F.eq i i1)) (sys (fun o => base) fun o => base)) → motive t
+def S1.elim.{u} : {A : Type u} → (a : A) → PathP (fun _ => A) a a → S1 → A :=
+fun {A} a p x => S1.rec a (fun i => inS (p.app i)) x
+fun {A} a p i => p.app i
+fun i => S1.hcom i0 i1 (fun j => sys (fun o => S1.base) fun o => S1.loop j) (inS (S1.loop i))
+fun r s u cap =>
+  hcom r s
+    (fun i o =>
+      coe (fun j => (fun x => Bool) (S1.hcom r j u cap)) i s (S1.rec Bool.true (fun i => inS Bool.true) (u i o)))
+    (inS
+      (coe (fun j => (fun x => Bool) (S1.hcom r j u cap)) r s (S1.rec Bool.true (fun i => inS Bool.true) (outS cap))))
+def f2 : S1 → Bool → S1 :=
+fun x x_1 => S1.rec (Bool.rec S1.base S1.base x_1) (fun i => inS (Bool.rec S1.base (S1.loop i) x_1)) x
+def Susp.map.{u} : {A B : Type u} → (A → B) → Susp A → Susp B :=
+fun {A B} f x => Susp.rec Susp.north Susp.south (fun a i => inS (Susp.merid (f a) i)) x
+fun i => S1.loop i
+fun {A B} hB f a => f a
+fun {A} {R} f hf hB a b r i => (hf a b r).app i
+fun i j => { fst := S1.loop i, snd := S1.loop j }
+fun i j => Torus.square i j
+fun i => Bool.true
+Int.pos 2
+Int.neg 1
+fun i => Int.pos 1

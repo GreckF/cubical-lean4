@@ -1,0 +1,27 @@
+def Vec.head.{u} : {A : Type u} → {n : Nat} → Vec A n.succ → A :=
+fun {A} {n} x => rec PUnit.unit (fun {n} a v v_ih => a) x
+fun a v => a
+fun a b => cons b nil
+def Vec.map.{u, v} : {A : Type u} → {B : Type v} → {n : Nat} → (A → B) → Vec A n → Vec B n :=
+fun {A} {B} {n} f x =>
+  rec (motive := fun a x => (A → B) → Vec B a) (fun f => nil) (fun {n} a v v_ih f => cons (f a) (v_ih f)) x f
+cons Bool.false (cons Bool.true nil)
+cons Bool.true (cons Bool.false nil)
+cons { fst := Bool.true, snd := Nat.zero } nil
+fun {A} p r s v =>
+  coe
+    (fun j =>
+      (fun a x => Nat.rec PUnit (fun n n_ih => A) a) ((fun i => (p i).succ) j) (transpX (fun i => (p i).succ) r j v))
+    r s (rec PUnit.unit (fun {n} a v v_ih => a) v)
+fun {A} n r s u cap =>
+  Cubical.hcom r s
+    (fun i o =>
+      coe (fun j => (fun a x => Nat.rec PUnit (fun n n_ih => A) a) n.succ (hcom r j u cap)) i s
+        (rec PUnit.unit (fun {n} a v v_ih => a) (u i o)))
+    (inS
+      (coe (fun j => (fun a x => Nat.rec PUnit (fun n n_ih => A) a) n.succ (hcom r j u cap)) r s
+        (rec PUnit.unit (fun {n} a v v_ih => a) (outS cap))))
+2
+1
+fun {A} a => Id.refl
+fun {A} P a x => x
