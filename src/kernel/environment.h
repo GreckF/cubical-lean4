@@ -64,6 +64,8 @@ class LEAN_EXPORT environment : public object_ref {
 
     void add_core(constant_info const & info);
     void mark_quot_initialized();
+    void mark_cubical_initialized();
+    void check_cubical_decl(declaration const & d) const;
     environment add(constant_info const & info) const;
     environment add_axiom(declaration const & d, bool check) const;
     environment add_definition(declaration const & d, bool check) const;
@@ -73,6 +75,8 @@ class LEAN_EXPORT environment : public object_ref {
     environment add_quot() const;
     environment add_inductive(declaration const & d) const;
 public:
+    /** \brief Install the cubical primitives (DESIGN Sect. 2) and enter cubical mode. */
+    environment add_cubical() const;
     environment(environment const & other):object_ref(other) {}
     environment(environment && other) noexcept:object_ref(std::move(other)) {}
     explicit environment(b_obj_arg o, bool b):object_ref(o, b) {}
@@ -86,6 +90,8 @@ public:
     environment set_diag(diagnostics const & diag) const;
 
     bool is_quot_initialized() const;
+    /** \brief Cubical mode (`Kernel.Environment.cubicalInit`). */
+    bool is_cubical() const;
 
     /** \brief Return information for the constant with name \c n (if it is defined in this environment). */
     optional<constant_info> find(name const & n) const;

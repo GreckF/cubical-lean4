@@ -22,6 +22,7 @@ Author: Leonardo de Moura
 #include "kernel/for_each_fn.h"
 #include "kernel/quot.h"
 #include "kernel/inductive.h"
+#include "kernel/cubical.h"
 
 namespace lean {
 static name * g_kernel_fresh = nullptr;
@@ -60,10 +61,10 @@ type_checker::state::state(environment const & env):
     \remark \c s is used to extract position (line number information) when an
     error message is produced */
 expr type_checker::ensure_sort_core(expr e, expr const & s) {
-    if (is_sort(e))
+    if (is_sort(e) || (m_cubical && is_sset(e)))
         return e;
     auto new_e = whnf(e);
-    if (is_sort(new_e)) {
+    if (is_sort(new_e) || (m_cubical && is_sset(new_e))) {
         return new_e;
     } else {
         throw type_expected_exception(env(), m_lctx, s);
@@ -92,6 +93,8 @@ void type_checker::check_level(level const & l) {
 
 expr type_checker::infer_fvar(expr const & e) {
     if (optional<local_decl> decl = m_lctx.find_local_decl(e)) {
+        if (m_restricted)
+            return m_restr.m_subst.apply(decl->get_type());
         return decl->get_type();
     } else {
         throw kernel_exception(env(), "unknown free variable");
@@ -118,6 +121,8 @@ expr type_checker::infer_constant(expr const & e, bool infer_only) {
         for (level const & l : ls) {
             check_level(l);
         }
+        if (m_cubical)
+            check_constant_cubical(info, ls);
     }
     return instantiate_type_lparams(info, ls);
 }
@@ -145,17 +150,23 @@ expr type_checker::infer_pi(expr const & _e, bool infer_only) {
     flet<local_ctx> save_lctx(m_lctx, m_lctx);
     buffer<expr> fvars;
     buffer<level> us;
+    buffer<expr> sorts;
     expr e = _e;
     while (is_pi(e)) {
         expr d  = instantiate_rev(binding_domain(e), fvars.size(), fvars.data());
         expr t1 = ensure_sort_core(infer_type_core(d, infer_only), d);
-        us.push_back(sort_level(t1));
+        if (m_cubical)
+            sorts.push_back(t1);
+        else
+            us.push_back(sort_level(t1));
         expr fvar  = m_lctx.mk_local_decl(m_st->m_ngen, binding_name(e), d, binding_info(e));
         fvars.push_back(fvar);
         e = binding_body(e);
     }
     e = instantiate_rev(e, fvars.size(), fvars.data());
     expr s  = ensure_sort_core(infer_type_core(e, infer_only), e);
+    if (m_cubical)
+        return infer_pi_cubical(sorts, s);
     level r = sort_level(s);
     size_t i = fvars.size();
     while (i > 0) {
@@ -319,8 +330,8 @@ expr type_checker::infer_type_core(expr const & e, bool infer_only) {
     scope_rec_depth guard;
     check_system("type checker", /* do_check_interrupted */ true);
 
-    auto it = m_st->m_infer_type[infer_only].find(e);
-    if (it != m_st->m_infer_type[infer_only].end())
+    auto it = m_st->m_c.m_infer_type[infer_only].find(e);
+    if (it != m_st->m_c.m_infer_type[infer_only].end())
         return it->second;
 
     expr r;
@@ -333,17 +344,24 @@ expr type_checker::infer_type_core(expr const & e, bool infer_only) {
     case expr_kind::BVar:
         lean_unreachable();  // LCOV_EXCL_LINE
     case expr_kind::Sort:
-        if (!infer_only) check_level(sort_level(e));
+        if (!infer_only) {
+            check_level(sort_level(e));
+            if (m_cubical) check_sort_cubical(e);
+        }
         r = mk_sort(mk_succ(sort_level(e)));
         break;
     case expr_kind::Const:    r = infer_constant(e, infer_only);       break;
     case expr_kind::Lambda:   r = infer_lambda(e, infer_only);         break;
     case expr_kind::Pi:       r = infer_pi(e, infer_only);             break;
-    case expr_kind::App:      r = infer_app(e, infer_only);            break;
+    case expr_kind::App:
+        r = infer_app(e, infer_only);
+        if (!infer_only && m_cubical)
+            check_app_cubical(e);
+        break;
     case expr_kind::Let:      r = infer_let(e, infer_only);            break;
     }
 
-    m_st->m_infer_type[infer_only].insert(mk_pair(e, r));
+    m_st->m_c.m_infer_type[infer_only].insert(mk_pair(e, r));
     return r;
 }
 
@@ -362,11 +380,20 @@ expr type_checker::check_ignore_undefined_universes(expr const & e) {
 }
 
 expr type_checker::ensure_sort(expr const & e, expr const & s) {
+    expr r = ensure_sort_core(e, s);
+    if (!is_sort(r))
+        throw type_expected_exception(env(), m_lctx, s);
+    return r;
+}
+
+expr type_checker::ensure_sort_or_sset(expr const & e, expr const & s) {
     return ensure_sort_core(e, s);
 }
 
 /** \brief Return true iff \c e is a proposition */
 bool type_checker::is_prop(expr const & e) {
+    if (m_cubical)
+        return false; // `Prop` does not exist in cubical mode
     expr s = ensure_sort(infer_type(e));
     // The level must be tested for zero up to normalization: `imax 1 0` denotes `Prop` without
     // being syntactically `zero`. Comparing `s` against `Prop` syntactically instead would let
@@ -393,6 +420,8 @@ optional<expr> type_checker::reduce_recursor(expr const & e, bool cheap_rec, boo
     if (optional<expr> r = inductive_reduce_recursor(e, cheap_rec, cheap_proj)) {
         return r;
     }
+    if (m_cubical)
+        return cubical_reduce_rec(e);
     return none_expr();
 }
 
@@ -478,6 +507,10 @@ expr type_checker::whnf_core_cached(expr const & e, bool cheap_rec, bool cheap_p
     case expr_kind::MData:
         return whnf_core_cached(mdata_expr(e), cheap_rec, cheap_proj, cache);
     case expr_kind::FVar:
+        if (m_restricted) {
+            if (auto v = m_restr.m_subst.find(e))
+                return *v;
+        }
         if (is_let_fvar(m_lctx, e))
             break;
         else
@@ -488,8 +521,8 @@ expr type_checker::whnf_core_cached(expr const & e, bool cheap_rec, bool cheap_p
     }
 
     if (cache) {
-        auto it = m_st->m_whnf_core.find(e);
-        if (it != m_st->m_whnf_core.end())
+        auto it = m_st->m_c.m_whnf_core.find(e);
+        if (it != m_st->m_c.m_whnf_core.end())
             return it->second;
     }
 
@@ -524,6 +557,10 @@ expr type_checker::whnf_core_cached(expr const & e, bool cheap_rec, bool cheap_p
             r = whnf_core_cached(mk_rev_app(instantiate(binding_body(f), m, args.data() + (num_args - m)), num_args - m, args.data()),
                                  cheap_rec, cheap_proj, false);
         } else if (f == f0) {
+            if (m_cubical && is_constant(f)) {
+                if (auto r = cubical_whnf_core_step(e))
+                    return whnf_core_cached(*r, cheap_rec, cheap_proj, false);
+            }
             if (auto r = reduce_recursor(e, cheap_rec, cheap_proj)) {
                 if (m_diag) {
                     auto f = get_app_fn(e);
@@ -546,7 +583,7 @@ expr type_checker::whnf_core_cached(expr const & e, bool cheap_rec, bool cheap_p
     }
 
     if (cache && !cheap_rec && !cheap_proj) {
-        m_st->m_whnf_core.insert(mk_pair(e, r));
+        m_st->m_c.m_whnf_core.insert(mk_pair(e, r));
     }
     return r;
 }
@@ -713,6 +750,10 @@ expr type_checker::whnf(expr const & e) {
     case expr_kind::MData:
         return whnf(mdata_expr(e));
     case expr_kind::FVar:
+        if (m_restricted) {
+            if (auto v = m_restr.m_subst.find(e))
+                return *v;
+        }
         if (is_let_fvar(m_lctx, e))
             break;
         else
@@ -723,21 +764,21 @@ expr type_checker::whnf(expr const & e) {
     }
 
     // check cache
-    auto it = m_st->m_whnf.find(e);
-    if (it != m_st->m_whnf.end())
+    auto it = m_st->m_c.m_whnf.find(e);
+    if (it != m_st->m_c.m_whnf.end())
         return it->second;
 
     expr t = e;
     while (true) {
         expr t1 = whnf_core(t);
         if (auto v = reduce_nat(t1)) {
-            m_st->m_whnf.insert(mk_pair(e, *v));
+            m_st->m_c.m_whnf.insert(mk_pair(e, *v));
             return *v;
         } else if (auto next_t = unfold_definition(t1)) {
             t = *next_t;
         } else {
             auto r = t1;
-            m_st->m_whnf.insert(mk_pair(e, r));
+            m_st->m_c.m_whnf.insert(mk_pair(e, r));
             return r;
         }
     }
@@ -763,6 +804,18 @@ bool type_checker::is_def_eq_binding(expr t, expr s) {
             expr var_t_type = instantiate_rev(binding_domain(t), subst.size(), subst.data());
             if (!is_def_eq(var_t_type, *var_s_type))
                 return false;
+        }
+        if (m_cubical) {
+            /* Bodies under a binder `o : IsOne phi` are compared under the restriction `phi`. */
+            if (!var_s_type)
+                var_s_type = instantiate_rev(binding_domain(s), subst.size(), subst.data());
+            expr d = whnf(*var_s_type);
+            if (is_cubical_prim_head(d, cubical_prim::IsOne) && get_app_num_args(d) == 1) {
+                subst.push_back(m_lctx.mk_local_decl(m_st->m_ngen, binding_name(s), *var_s_type, binding_info(s)));
+                return is_def_eq_under(app_arg(d),
+                                       instantiate_rev(binding_body(t), subst.size(), subst.data()),
+                                       instantiate_rev(binding_body(s), subst.size(), subst.data()));
+            }
         }
         if (has_loose_bvars(binding_body(t)) || has_loose_bvars(binding_body(s))) {
             // free variable is used inside t or s
@@ -956,40 +1009,40 @@ lbool type_checker::is_def_eq_proof_irrel(expr const & t, expr const & s) {
 
 bool type_checker::failed_before(expr const & t, expr const & s) const {
     if (hash(t) < hash(s)) {
-        return m_st->m_failure.find(mk_pair(t, s)) != m_st->m_failure.end();
+        return m_st->m_c.m_failure.find(mk_pair(t, s)) != m_st->m_c.m_failure.end();
     } else if (hash(t) > hash(s)) {
-        return m_st->m_failure.find(mk_pair(s, t)) != m_st->m_failure.end();
+        return m_st->m_c.m_failure.find(mk_pair(s, t)) != m_st->m_c.m_failure.end();
     } else {
         return
-            m_st->m_failure.find(mk_pair(t, s)) != m_st->m_failure.end() ||
-            m_st->m_failure.find(mk_pair(s, t)) != m_st->m_failure.end();
+            m_st->m_c.m_failure.find(mk_pair(t, s)) != m_st->m_c.m_failure.end() ||
+            m_st->m_c.m_failure.find(mk_pair(s, t)) != m_st->m_c.m_failure.end();
     }
 }
 
 void type_checker::cache_failure(expr const & t, expr const & s) {
     if (hash(t) <= hash(s))
-        m_st->m_failure.insert(mk_pair(t, s));
+        m_st->m_c.m_failure.insert(mk_pair(t, s));
     else
-        m_st->m_failure.insert(mk_pair(s, t));
+        m_st->m_c.m_failure.insert(mk_pair(s, t));
 }
 
 bool type_checker::succeeded_before(expr const & t, expr const & s) const {
     if (hash(t) < hash(s)) {
-        return m_st->m_success.find(mk_pair(t, s)) != m_st->m_success.end();
+        return m_st->m_c.m_success.find(mk_pair(t, s)) != m_st->m_c.m_success.end();
     } else if (hash(t) > hash(s)) {
-        return m_st->m_success.find(mk_pair(s, t)) != m_st->m_success.end();
+        return m_st->m_c.m_success.find(mk_pair(s, t)) != m_st->m_c.m_success.end();
     } else {
         return
-            m_st->m_success.find(mk_pair(t, s)) != m_st->m_success.end() ||
-            m_st->m_success.find(mk_pair(s, t)) != m_st->m_success.end();
+            m_st->m_c.m_success.find(mk_pair(t, s)) != m_st->m_c.m_success.end() ||
+            m_st->m_c.m_success.find(mk_pair(s, t)) != m_st->m_c.m_success.end();
     }
 }
 
 void type_checker::cache_success(expr const & t, expr const & s) {
     if (hash(t) <= hash(s))
-        m_st->m_success.insert(mk_pair(t, s));
+        m_st->m_c.m_success.insert(mk_pair(t, s));
     else
-        m_st->m_success.insert(mk_pair(s, t));
+        m_st->m_c.m_success.insert(mk_pair(s, t));
 }
 
 /**
@@ -1233,7 +1286,7 @@ bool type_checker::is_def_eq_core(expr const & t, expr const & s) {
         }
     }
 
-    r = is_def_eq_proof_irrel(t, s);
+    r = m_cubical ? is_def_eq_isone_irrel(t, s) : is_def_eq_proof_irrel(t, s);
     if (r != l_undef) return r == l_true;
 
     /*
@@ -1249,6 +1302,18 @@ bool type_checker::is_def_eq_core(expr const & t, expr const & s) {
     if (!is_eqp(t_n, t) || !is_eqp(s_n, s)) {
         r = quick_is_def_eq(t_n, s_n);
         if (r != l_undef) return r == l_true;
+    }
+
+    if (m_cubical) {
+        /* Cofibrations are compared by mutual entailment of their normal forms. */
+        cubical_prim pt = get_cubical_prim_head(t_n);
+        cubical_prim ps = get_cubical_prim_head(s_n);
+        auto is_cof = [](cubical_prim p) {
+            return p == cubical_prim::FEq || p == cubical_prim::FTop || p == cubical_prim::FBot ||
+                p == cubical_prim::FAnd || p == cubical_prim::FOr || p == cubical_prim::FForall;
+        };
+        if (is_cof(pt) || is_cof(ps))
+            return cofib_equiv(t_n, s_n);
     }
 
     /* NB: `lazy_delta_reduction` updates `t_n` and `s_n` even when returning `l_undef`. */
@@ -1282,6 +1347,11 @@ bool type_checker::is_def_eq_core(expr const & t, expr const & s) {
     if (try_eta_expansion(t_n, s_n))
         return true;
 
+    if (m_cubical) {
+        r = is_def_eq_cubical_eta(t_n, s_n);
+        if (r != l_undef) return r == l_true;
+    }
+
     if (try_eta_struct(t_n, s_n))
         return true;
 
@@ -1303,7 +1373,7 @@ bool type_checker::is_def_eq(expr const & t, expr const & s) {
 
 type_checker::type_checker(environment const & env, local_ctx const & lctx, diagnostics * diag, definition_safety ds):
     m_st_owner(true), m_st(new state(env)), m_diag(diag),
-    m_lctx(lctx), m_definition_safety(ds), m_lparams(nullptr) {
+    m_lctx(lctx), m_definition_safety(ds), m_lparams(nullptr), m_cubical(env.is_cubical()) {
 }
 
 type_checker::~type_checker() {

@@ -85,7 +85,9 @@ Installed later by `init_cubical_glue` (Sect. 5): `Glue`, `glue`, `unglue` and, 
 ### 2.1 Sorts and pretypes
 
 * `SSet.{u}` behaves like a sort: it may appear as the type of a binder domain and as the result of
-  `infer` on types. `ensure_sort` accepts `Sort l` and `Cubical.SSet.{l}`.
+  `infer` on types. Internally (binder domains, declaration types) the type checker accepts `Sort l`
+  and `Cubical.SSet.{l}`; the public `type_checker::ensure_sort` still only returns a `Sort` (so
+  `sort_level` is safe on its result) and `type_checker::ensure_sort_or_sset` accepts both.
 * Pi formation: if the domain or codomain is classified by `SSet.{l}`, the Pi is classified by
   `SSet.{max …}`; otherwise the usual `Sort (imax …)` (which is a `Sort` of non-zero level in
   cubical mode, so `imax = max`).
@@ -168,6 +170,10 @@ also exported (`lean_cubical_cofib_normalize`, `lean_cubical_cofib_entails`).
 
 * `src/kernel/cubical.{h,cpp}`: primitive names, installation (`environment::add_cubical()` —
   like `add_quot`), cofibration normaliser, restriction, reduction rules, Kan rules.
+  Kernel extensions (Glue, HITs) plug in through `register_cubical_extension` (`cubical.h`): hooks
+  `m_claims_inductive`, `m_whnf_core_step`, `m_reduce_rec`, `m_coe`, `m_hcom`, `m_is_def_eq`,
+  `m_check_app`, and the public cubical API of `type_checker` (`cofib_is_top`, `for_each_clause`,
+  `is_def_eq_under`, `kan_level`, `interval_eq`, `mk_fresh_local`, ...).
 * `lean_kernel_init_cubical (env : Kernel.Environment) : Except KernelException
   Kernel.Environment` (Lean side: `src/Lean/Cubical/Kernel.lean`, leaf file).
 * `environment::add` dispatches as before but in cubical mode applies the checks of

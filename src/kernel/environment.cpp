@@ -21,6 +21,8 @@ extern "C" object* lean_environment_add(object*, object*);
 extern "C" object* lean_environment_find(object*, object*);
 extern "C" object* lean_environment_mark_quot_init(object*);
 extern "C" uint8 lean_environment_quot_init(object*);
+extern "C" object* lean_environment_mark_cubical_init(object*);
+extern "C" uint8 lean_environment_cubical_init(object*);
 extern "C" object* lean_kernel_record_unfold (object*, object*);
 extern "C" object* lean_kernel_get_diag(object*);
 extern "C" object* lean_kernel_set_diag(object*, object*);
@@ -68,6 +70,14 @@ bool environment::is_quot_initialized() const {
 
 void environment::mark_quot_initialized() {
     m_obj = lean_environment_mark_quot_init(m_obj);
+}
+
+bool environment::is_cubical() const {
+    return lean_environment_cubical_init(to_obj_arg()) != 0;
+}
+
+void environment::mark_cubical_initialized() {
+    m_obj = lean_environment_mark_cubical_init(m_obj);
 }
 
 optional<constant_info> environment::find(name const & n) const {
@@ -133,7 +143,7 @@ static void check_constant_val(environment const & env, constant_val const & v, 
     check_duplicated_univ_params(env, v.get_lparams());
     check_no_metavar_no_fvar(env, v.get_name(), v.get_type());
     expr sort = checker.check(v.get_type(), v.get_lparams());
-    checker.ensure_sort(sort, v.get_type());
+    checker.ensure_sort_or_sset(sort, v.get_type());
 }
 
 static void check_constant_val(environment const & env, constant_val const & v, diagnostics * diag, definition_safety ds) {
@@ -272,7 +282,34 @@ environment environment::add_mutual(declaration const & d, bool check) const {
     return diag.update(new_env);
 }
 
+/* Cubical mode (DESIGN Sect. 1(3)). The `Sort` checks on types and values are done by the type checker. */
+void environment::check_cubical_decl(declaration const & d) const {
+    switch (d.kind()) {
+    case declaration_kind::Axiom:
+        throw kernel_exception(*this, sstream() << "cubical mode: axioms are not allowed ('" << d.to_axiom_val().get_name() << "')");
+    case declaration_kind::Theorem:
+        throw kernel_exception(*this, sstream() << "cubical mode: theorems are not allowed, use a definition ('"
+                               << d.to_theorem_val().get_name() << "')");
+    case declaration_kind::Quot:
+        throw kernel_exception(*this, "cubical mode: `Quot` is not available");
+    case declaration_kind::Inductive:
+        for (inductive_type const & t : inductive_decl(d).get_types()) {
+            expr type = t.get_type();
+            while (is_pi(type))
+                type = binding_body(type);
+            if (is_sort(type) && !is_not_zero(sort_level(type)))
+                throw kernel_exception(*this, sstream() << "cubical mode: the inductive type '" << t.get_name()
+                                       << "' must live in `Type u`, not in a universe that may be `Prop`");
+        }
+        break;
+    case declaration_kind::Definition: case declaration_kind::Opaque: case declaration_kind::MutualDefinition:
+        break;
+    }
+}
+
 environment environment::add(declaration const & d, bool check) const {
+    if (is_cubical())
+        check_cubical_decl(d);
     switch (d.kind()) {
     case declaration_kind::Axiom:            return add_axiom(d, check);
     case declaration_kind::Definition:       return add_definition(d, check);

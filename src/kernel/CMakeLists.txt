@@ -14,6 +14,7 @@ add_library(
   type_checker.cpp
   init_module.cpp
   quot.cpp
+  cubical.cpp
   inductive.cpp
   trace.cpp
 )
