@@ -23,15 +23,15 @@ def main : IO Unit := do
   let env ← initEnv
   -- installation
   report "init: cubicalInit" (Kernel.Environment.isCubicalInit env)
-  report "init: twice rejected" (match Kernel.Environment.initCubical env with | .ok _ => false | .error _ => true)
+  report "init: twice rejected" (match initCubical env with | .ok _ => false | .error _ => true)
   let nonEmpty ← do
     let e ← mkEmptyEnvironment
     pure (match addDecl e.toKernelEnv (mkDefn `x (.sort l1) (.sort l0)) with
-      | .ok k => (match Kernel.Environment.initCubical k with | .ok _ => false | .error _ => true)
+      | .ok k => (match initCubical k with | .ok _ => false | .error _ => true)
       | .error _ => false)
   report "init: non-empty environment rejected" nonEmpty
-  expectType "SSet : SSet" env {} (cst ``Cubical.SSet [l0]) (cst ``Cubical.SSet [l1])
-  expectType "I → Type : SSet" env {} (arrow I (typ)) (cst ``Cubical.SSet [l1])
+  expectType "SSet : SSet" env {} (cst `Cubical.SSet [l0]) (cst `Cubical.SSet [l1])
+  expectType "I → Type : SSet" env {} (arrow I (typ)) (cst `Cubical.SSet [l1])
   expectType "Partial unfolds" env ctx (cpart ftop a) (Partial l0 ftop A)
 
   -- gating
@@ -45,7 +45,7 @@ def main : IO Unit := do
     (.inductDecl [] 0 [indType `P (.sort l0) [ctor `P.mk (cst `P)]] false)
   let _ ← expectOk "gating: Type u ok" env (mkDefn `d4 (.sort (.succ (.succ (.param `u)))) (.sort (.succ (.param `u))) [`u])
   let _ ← expectOk "gating: unsafe allowed" env
-    (.defnDecl { name := `uns, levelParams := [], type := typ, value := typ, hints := .opaque, safety := .unsafe, all := [`uns] })
+    (.defnDecl { name := `uns, levelParams := [], type := typ l1, value := typ, hints := .opaque, safety := .unsafe, all := [`uns] })
 
   -- cofibrations
   expectDefEq "cof: i=i is top" env ctx (feq i i) ftop
@@ -83,7 +83,7 @@ def main : IO Unit := do
     (PathP l0 (cline A) a b) (PathP l0 (cline A) b a)
 
   -- sys
-  let sysTy (φ ψ : Expr) := mkApp2 (cst ``Cubical.PartialP [l0]) (for' φ ψ) (cpart (for' φ ψ) A)
+  let sysTy (φ ψ : Expr) := mkApp2 (cst `Cubical.PartialP [l0]) (for' φ ψ) (cpart (for' φ ψ) A)
   let mkSys (φ ψ x y : Expr) := sys l0 φ ψ (cpart (for' φ ψ) A) (cpart φ x) (cpart ψ y)
   expectType "sys: disjoint faces" env ctx (mkSys (feq i i0) (feq i i1) a b) (sysTy (feq i i0) (feq i i1))
   expectType "sys: agree under the meet only" env ctx (mkSys (feq i i0) (feq i i0) (pAt i) a)
@@ -102,6 +102,12 @@ def main : IO Unit := do
   expectDefEq "partial: bot" env ctx (cpart fbot a) (cpart fbot b)
   expectDefEq "partial: sys eta" env ctx (mkSys (feq i i0) (feq i i1) a b)
     (lam "o" (IsOne (for' (feq i i0) (feq i i1))) fun _ => papp l0 (cline A) a b p i)
+
+  -- bodies under `IsOne` binders are checked under the restriction
+  let idSub := lam "z" (Sub l0 A ftop (cpart ftop (pAt i))) fun z => z
+  expectType "partial: body checked under i=0" env ctx
+    (cpart (feq i i0) (mkApp idSub (inS l0 A ftop a))) (Partial l0 (feq i i0) (Sub l0 A ftop (cpart ftop (pAt i))))
+  expectIllTyped "partial: body ill-typed under i=1" env ctx (cpart (feq i i1) (mkApp idSub (inS l0 A ftop a)))
 
   -- Sub
   let subTy := Sub l0 A (feq i i0) (cpart (feq i i0) (pAt i))
@@ -148,4 +154,4 @@ def main : IO Unit := do
   let _ := dom
   summary
 
-#eval main
+

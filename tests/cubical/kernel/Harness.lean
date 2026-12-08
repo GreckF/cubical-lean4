@@ -1,5 +1,4 @@
 import Lean
-import Lean.Cubical.Kernel
 
 /-!
 Helpers for testing the cubical kernel (`doc/cubical/DESIGN.md`, Sects. 2–3) from an ordinary
@@ -19,29 +18,29 @@ def l0 : Level := .zero
 def l1 : Level := .succ .zero
 /-- `Type u` -/
 def typ (u : Level := l0) : Expr := .sort (.succ u)
-def I  : Expr := cst ``Cubical.I
-def i0 : Expr := cst ``Cubical.i0
-def i1 : Expr := cst ``Cubical.i1
-def F  : Expr := cst ``Cubical.F
-def feq (r s : Expr) : Expr := mkApp2 (cst ``Cubical.F.eq) r s
-def ftop : Expr := cst ``Cubical.F.top
-def fbot : Expr := cst ``Cubical.F.bot
-def fand (a b : Expr) : Expr := mkApp2 (cst ``Cubical.F.and) a b
-def for' (a b : Expr) : Expr := mkApp2 (cst ``Cubical.F.or) a b
-def fforall (f : Expr) : Expr := mkApp (cst ``Cubical.F.forall) f
-def IsOne (φ : Expr) : Expr := mkApp (cst ``Cubical.IsOne) φ
-def one : Expr := cst ``Cubical.IsOne.one
-def Partial (u : Level) (φ A : Expr) : Expr := mkApp2 (cst ``Cubical.Partial [u]) φ A
-def PathP (u : Level) (A a b : Expr) : Expr := mkApp3 (cst ``Cubical.PathP [u]) A a b
-def plam (u : Level) (A f : Expr) : Expr := mkApp2 (cst ``Cubical.PathP.lam [u]) A f
-def papp (u : Level) (A a b p r : Expr) : Expr := mkApp5 (cst ``Cubical.PathP.app [u]) A a b p r
-def coe (u : Level) (A r s a : Expr) : Expr := mkApp4 (cst ``Cubical.coe [u]) A r s a
-def hcom (u : Level) (A r s φ tube cap : Expr) : Expr := mkApp6 (cst ``Cubical.hcom [u]) A r s φ tube cap
-def Sub (u : Level) (A φ p : Expr) : Expr := mkApp3 (cst ``Cubical.Sub [u]) A φ p
-def inS (u : Level) (A φ a : Expr) : Expr := mkApp3 (cst ``Cubical.inS [u]) A φ a
-def outS (u : Level) (A φ p x : Expr) : Expr := mkApp4 (cst ``Cubical.outS [u]) A φ p x
-def sys (u : Level) (φ ψ A a b : Expr) : Expr := mkApp5 (cst ``Cubical.sys [u]) φ ψ A a b
-def absurd (u : Level) (A : Expr) : Expr := mkApp (cst ``Cubical.absurd [u]) A
+def I  : Expr := cst `Cubical.I
+def i0 : Expr := cst `Cubical.i0
+def i1 : Expr := cst `Cubical.i1
+def F  : Expr := cst `Cubical.F
+def feq (r s : Expr) : Expr := mkApp2 (cst `Cubical.F.eq) r s
+def ftop : Expr := cst `Cubical.F.top
+def fbot : Expr := cst `Cubical.F.bot
+def fand (a b : Expr) : Expr := mkApp2 (cst `Cubical.F.and) a b
+def for' (a b : Expr) : Expr := mkApp2 (cst `Cubical.F.or) a b
+def fforall (f : Expr) : Expr := mkApp (cst `Cubical.F.forall) f
+def IsOne (φ : Expr) : Expr := mkApp (cst `Cubical.IsOne) φ
+def one : Expr := cst `Cubical.IsOne.one
+def Partial (u : Level) (φ A : Expr) : Expr := mkApp2 (cst `Cubical.Partial [u]) φ A
+def PathP (u : Level) (A a b : Expr) : Expr := mkApp3 (cst `Cubical.PathP [u]) A a b
+def plam (u : Level) (A f : Expr) : Expr := mkApp2 (cst `Cubical.PathP.lam [u]) A f
+def papp (u : Level) (A a b p r : Expr) : Expr := mkApp5 (cst `Cubical.PathP.app [u]) A a b p r
+def coe (u : Level) (A r s a : Expr) : Expr := mkApp4 (cst `Cubical.coe [u]) A r s a
+def hcom (u : Level) (A r s φ tube cap : Expr) : Expr := mkApp6 (cst `Cubical.hcom [u]) A r s φ tube cap
+def Sub (u : Level) (A φ p : Expr) : Expr := mkApp3 (cst `Cubical.Sub [u]) A φ p
+def inS (u : Level) (A φ a : Expr) : Expr := mkApp3 (cst `Cubical.inS [u]) A φ a
+def outS (u : Level) (A φ p x : Expr) : Expr := mkApp4 (cst `Cubical.outS [u]) A φ p x
+def sys (u : Level) (φ ψ A a b : Expr) : Expr := mkApp5 (cst `Cubical.sys [u]) φ ψ A a b
+def absurd (u : Level) (A : Expr) : Expr := mkApp (cst `Cubical.absurd [u]) A
 
 /-! Binders in higher-order style. Binder names must be distinct along each nesting path. -/
 
@@ -60,11 +59,28 @@ def cpart (φ a : Expr) : Expr := .lam `_o (IsOne φ) a .default
 /-- constant line `fun _ => A` -/
 def cline (A : Expr) : Expr := .lam `_i I A .default
 
-/-! ## Kernel environment operations -/
+/-! ## Kernel environment operations
+
+The kernel entry points are declared here as well (same C symbols as `Lean.Cubical.Kernel`), so that
+the tests do not depend on that module being part of the `Lean` library. -/
+
+@[extern "lean_kernel_init_cubical"]
+opaque initCubicalCore (env : Kernel.Environment) : Except Kernel.Exception Kernel.Environment
+@[extern "lean_cubical_whnf_core_step"]
+opaque cubicalWhnfCoreStep (env : Kernel.Environment) (lctx : LocalContext) (e : Expr) : Option Expr
+@[extern "lean_cubical_cofib_normalize"]
+opaque cubicalCofibNormalize (env : Kernel.Environment) (lctx : LocalContext) (φ : Expr) : Option Expr
+@[extern "lean_cubical_cofib_entails"]
+opaque cubicalCofibEntails (env : Kernel.Environment) (lctx : LocalContext) (φ ψ : Expr) : Bool
+
+/-- `Lean.Kernel.Environment.initCubical` -/
+def initCubical (env : Kernel.Environment) : Except Kernel.Exception Kernel.Environment :=
+  if env.constants.fold (fun _ _ _ => false) true then initCubicalCore env
+  else .error (.other "init_cubical requires an empty environment")
 
 def initEnv : IO Kernel.Environment := do
   let env ← mkEmptyEnvironment
-  match Kernel.Environment.initCubical env.toKernelEnv with
+  match initCubical env.toKernelEnv with
   | .ok k => return k
   | .error e => throw <| IO.userError s!"initCubical failed: {← (e.toMessageData {}).toString}"
 

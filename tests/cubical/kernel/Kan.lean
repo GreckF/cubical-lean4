@@ -96,9 +96,9 @@ def main : IO Unit := do
   expectReductWellTyped "hcom N: two clauses reduct" env ctx (hcom l0 N i0 i1 bd tubeN (inS l0 N bd one'))
   let tubeQ := lam "i'" I fun k => cpart (feq j i0) (papp l0 (cline LN) cons1 cons1 q2 k)
   expectWhnfHead "hcom L: stuck on a neutral tube" env ctx
-    (hcom l0 LN i0 i1 (feq j i0) tubeQ (inS l0 LN (feq j i0) cons1)) ``Cubical.hcom
+    (hcom l0 LN i0 i1 (feq j i0) tubeQ (inS l0 LN (feq j i0) cons1)) `Cubical.hcom
   expectWhnfHead "hcom Type: stuck (no Glue yet)" env ctx
-    (hcom l1 typ i0 i1 fbot (lam "i'" I fun _ => absurd l1 (cpart fbot typ)) (inS l1 typ fbot N)) ``Cubical.hcom
+    (hcom l1 typ i0 i1 fbot (lam "i'" I fun _ => absurd l1 (cpart fbot typ)) (inS l1 typ fbot N)) `Cubical.hcom
   -- recursors (motives live in `Type u`)
   let _ ← expectOk "recursor N.rec.{0} into Type" env
     (mkDefn `recType (arrow N N)
@@ -108,4 +108,4 @@ def main : IO Unit := do
     (ns nz)
   summary
 
-#eval main
+

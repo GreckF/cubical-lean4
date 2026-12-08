@@ -140,6 +140,16 @@ expr type_checker::infer_lambda(expr const & _e, bool infer_only) {
         expr fvar = m_lctx.mk_local_decl(m_st->m_ngen, binding_name(e), d, binding_info(e));
         fvars.push_back(fvar);
         e = binding_body(e);
+        if (m_cubical && !infer_only) {
+            /* The body of `fun (o : IsOne phi) => t` is checked under the restriction `phi`. */
+            expr dw = whnf(d);
+            if (is_cubical_prim_head(dw, cubical_prim::IsOne) && get_app_num_args(dw) == 1) {
+                expr body = instantiate_rev(e, fvars.size(), fvars.data());
+                for_each_clause(app_arg(dw), [&](expr const &) { infer_type_core(body, false); return true; });
+                expr r = cheap_beta_reduce(infer_type_core(body, true));
+                return m_lctx.mk_pi(fvars, r);
+            }
+        }
     }
     expr r = infer_type_core(instantiate_rev(e, fvars.size(), fvars.data()), infer_only);
     r = cheap_beta_reduce(r);

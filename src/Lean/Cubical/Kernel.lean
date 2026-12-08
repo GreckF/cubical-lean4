@@ -27,7 +27,7 @@ Installs the cubical primitives (`Cubical.I`, `Cubical.coe`, ...) and switches t
 mode (`cubicalInit = true`). The environment must not contain any constant.
 -/
 def Environment.initCubical (env : Kernel.Environment) : Except Kernel.Exception Kernel.Environment :=
-  if env.constants.map₁.isEmpty && env.constants.map₂.isEmpty then
+  if env.constants.fold (fun _ _ _ => false) true then
     initCubicalCore env
   else
     .error <| .other "`init_cubical` requires an environment without any constant (a cubical development must not import `Init`)"
