@@ -7,7 +7,7 @@ LEAN=${LEAN:-$ROOT/build/release/stage1/bin/lean}
 OUT=$ROOT/cubical/build/lib
 cd "$ROOT/cubical"
 # Modules in dependency order.
-MODULES="Cubical/Prelude Cubical"
+MODULES="Cubical/Prelude Cubical/Glue Cubical"
 for m in $MODULES; do
   mkdir -p "$(dirname "$OUT/$m")"
   echo "building $m"

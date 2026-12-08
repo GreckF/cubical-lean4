@@ -69,6 +69,18 @@ private def isDefEqPartial? (t s : Expr) : MetaM LBool := do
     let (a, b) := if swapped then (b, a) else (a, b)
     toLBoolM <| isDefEqUnder φ a b
 
+/-- Two function types out of `IsOne φ` (e.g. `PartialP φ A`): the codomains are compared under the
+restriction `φ` (DESIGN 2.3). -/
+private def isDefEqPartialType? (t s : Expr) : MetaM LBool := do
+  let t ← whnf t
+  let s ← whnf s
+  let .forallE n d b bi := t | return .undef
+  let .forallE _ d' b' _ := s | return .undef
+  let some φ ← isOneDomain? d | return .undef
+  unless ← Meta.isExprDefEqAux d d' do return .false
+  withLocalDecl n bi d fun o =>
+    toLBoolM <| isDefEqUnder φ (b.instantiate1 o) (b'.instantiate1 o)
+
 /-- Cofibrations up to mutual entailment. -/
 private def isDefEqCofib? (t s : Expr) : MetaM LBool := do
   let t ← instantiateMVars t
@@ -96,6 +108,11 @@ private def isProofHead (e : Expr) : Bool :=
   match e.getAppFn with
   | .const n _ => isIsOneProofHeadName n
   | _ => false
+
+private def isPartialTypeHead (e : Expr) : Bool :=
+  match e with
+  | .forallE _ d _ _ => d.isAppOfArity IsOneName 1
+  | _ => e.isAppOf PartialPName || e.isAppOf PartialName
 
 private def isCofibHead (e : Expr) : Bool :=
   match e.getAppFn with
@@ -152,6 +169,9 @@ def isDefEqImpl (t s : Expr) : MetaM LBool := do
     return Bool.toLBool (← Meta.isExprDefEqAux t s')
   if t.isLambda || s.isLambda then
     let r ← isDefEqPartial? t s
+    if r != .undef then return r
+  if isPartialTypeHead t || isPartialTypeHead s then
+    let r ← isDefEqPartialType? t s
     if r != .undef then return r
   if isCofibHead t || isCofibHead s then
     return ← isDefEqCofib? t s

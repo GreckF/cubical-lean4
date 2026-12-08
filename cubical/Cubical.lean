@@ -5,3 +5,4 @@ Authors: Claude
 -/
 prelude
 import Cubical.Prelude
+import Cubical.Glue
