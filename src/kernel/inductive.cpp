@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Author: Leonardo de Moura
 */
 #include <algorithm>
+#include <functional>
+#include <vector>
 #include "runtime/sstream.h"
 #include "runtime/utf8.h"
 #include "util/name_generator.h"
@@ -15,6 +17,8 @@ Author: Leonardo de Moura
 #include "kernel/find_fn.h"
 #include "kernel/replace_fn.h"
 #include "kernel/kernel_exception.h"
+#include "kernel/cubical.h"
+#include "kernel/cubical_hit.h"
 
 namespace lean {
 static name * g_ind_fresh = nullptr;
@@ -189,6 +193,20 @@ class add_inductive_fn {
        and for nested inductive datatypes. */
     buffer<rec_info>       m_rec_infos;
 
+    /* Cubical mode (DESIGN Sect. 4). */
+    bool                   m_cubical = false;
+    struct path_cnstr {
+        expr   m_orig_type;  /* `Δ → (i⃗ : I) → Sub (T ps ix) φ u`, as declared */
+        size_t m_ndims;
+    };
+    name_map<path_cnstr>   m_path_cnstrs;
+    /* Whether the declaration gets `T.hcom` (and `T.transpX` if indexed): HITs and inductive families. */
+    bool                   m_formal_kan = false;
+    /* `v` with result sort `Type v`, if `m_formal_kan`. */
+    level                  m_type_level;
+    /* Minor premise of each constructor, in declaration order (filled by `mk_rec_infos`). */
+    name_map<expr>         m_minor_of;
+
 public:
     add_inductive_fn(environment const & env, diagnostics * diag, inductive_decl const & decl, size_t nnested):
         m_env(env), m_ngen(*g_ind_fresh), m_diag(diag), m_lparams(decl.get_lparams()), m_is_unsafe(decl.is_unsafe()),
@@ -197,6 +215,9 @@ public:
             throw kernel_exception(env, "invalid inductive datatype, number of parameters is too big");
         m_nparams = decl.get_nparams().get_small_value();
         to_buffer(decl.get_types(), m_ind_types);
+        m_cubical = env.is_cubical();
+        if (m_cubical)
+            strip_path_cnstrs();
     }
 
     type_checker tc() { return type_checker(m_env, m_lctx, m_diag, m_is_unsafe ? definition_safety::unsafe : definition_safety::safe); }
@@ -225,6 +246,412 @@ public:
     expr mk_pi(expr const & fvar, expr const & e) const { return m_lctx.mk_pi(1, &fvar, e); }
     expr mk_lambda(buffer<expr> const & fvars, expr const & e) const { return m_lctx.mk_lambda(fvars, e); }
     expr mk_lambda(expr const & fvar, expr const & e) const { return m_lctx.mk_lambda(1, &fvar, e); }
+
+    /* ---------------------------------------------------------------------------------------------
+       Cubical mode: path constructors and formal Kan operations (doc/cubical/DESIGN.md, Sect. 4)
+       --------------------------------------------------------------------------------------------- */
+
+    static expr replace_pi_body(expr const & t, std::function<expr(expr const &)> const & f) {
+        if (is_pi(t))
+            return update_binding(t, binding_domain(t), replace_pi_body(binding_body(t), f));
+        return f(t);
+    }
+
+    /* `fun Δ => f body` for `t = (Δ : …) → body`. */
+    static expr pi_to_lambda(expr const & t, std::function<expr(expr const &)> const & f) {
+        if (is_pi(t))
+            return ::lean::mk_lambda(binding_name(t), binding_domain(t), pi_to_lambda(binding_body(t), f), binding_info(t));
+        return f(t);
+    }
+
+    static optional<expr> instantiate_pi_args(expr t, buffer<expr> const & args) {
+        for (size_t i = 0; i < args.size(); i++) {
+            if (!is_pi(t)) return none_expr();
+            t = binding_body(t);
+        }
+        return some_expr(instantiate_rev(t, args.size(), args.data()));
+    }
+
+    /* Head beta reduction, also removing `mdata`. */
+    static expr head_beta_mdata(expr e) {
+        while (true) {
+            if (is_mdata(e)) { e = mdata_expr(e); continue; }
+            if (!is_app(e)) return e;
+            buffer<expr> args;
+            expr f = get_app_args(e, args);
+            if (is_mdata(f)) { e = mk_app(mdata_expr(f), args); continue; }
+            if (!is_lambda(f)) return e;
+            size_t k = 0;
+            while (is_lambda(f) && k < args.size()) { f = binding_body(f); k++; }
+            e = mk_app(instantiate_rev(f, k, args.data()), args.size() - k, args.data() + k);
+        }
+    }
+
+    /* Replace the result type `Sub (T ps ix) φ u` of each path constructor by `T ps ix`. */
+    void strip_path_cnstrs() {
+        for (inductive_type & ind_type : m_ind_types) {
+            buffer<constructor> new_cnstrs;
+            bool changed = false;
+            for (constructor const & cnstr : ind_type.get_cnstrs()) {
+                name const & n = constructor_name(cnstr);
+                expr t = constructor_type(cnstr);
+                buffer<expr> doms;
+                expr it = t;
+                while (is_pi(it)) { doms.push_back(binding_domain(it)); it = binding_body(it); }
+                if (!is_cubical_prim_head(it, cubical_prim::Sub)) {
+                    new_cnstrs.push_back(cnstr);
+                    continue;
+                }
+                if (get_app_num_args(it) != 3)
+                    throw kernel_exception(m_env, sstream() << "invalid path constructor '" << n << "', ill-formed `Sub` result type");
+                size_t ndims = 0;
+                while (ndims < doms.size() && doms[doms.size() - 1 - ndims] == mk_interval_type())
+                    ndims++;
+                if (ndims == 0)
+                    throw kernel_exception(m_env, sstream() << "invalid path constructor '" << n
+                                           << "', it must have interval arguments `(i : I)` immediately before its `Sub` result type");
+                if (doms.size() - ndims < m_nparams)
+                    throw kernel_exception(m_env, sstream() << "invalid path constructor '" << n << "', parameters cannot be interval arguments");
+                expr A = app_arg(app_fn(app_fn(it)));
+                m_path_cnstrs.insert(n, path_cnstr{t, ndims});
+                new_cnstrs.push_back(constructor(n, replace_pi_body(t, [&](expr const &) { return A; })));
+                changed = true;
+            }
+            if (changed)
+                ind_type = inductive_type(ind_type.get_name(), ind_type.get_type(), constructors(new_cnstrs),
+                                          ind_type.is_impredicative(), ind_type.is_k(), ind_type.has_projections(),
+                                          ind_type.has_eta(), ind_type.has_large_elim());
+        }
+    }
+
+    path_cnstr const * get_path_cnstr(name const & n) const {
+        return m_cubical ? m_path_cnstrs.find(n) : nullptr;
+    }
+
+    void init_formal_kan() {
+        bool any_path = false;
+        for (inductive_type const & ind_type : m_ind_types) {
+            bool has_path = false;
+            for (constructor const & cnstr : ind_type.get_cnstrs())
+                if (m_path_cnstrs.find(constructor_name(cnstr))) has_path = true;
+            if (has_path && ind_type.has_projections())
+                throw kernel_exception(m_env, sstream() << "higher inductive type '" << ind_type.get_name() << "' cannot have projections");
+            any_path = any_path || has_path;
+        }
+        bool any_idx = std::any_of(m_nindices.begin(), m_nindices.end(), [](size_t n) { return n > 0; });
+        if ((any_path || any_idx) && !m_has_large_elim)
+            throw kernel_exception(m_env, "higher inductive types and inductive families must have large elimination");
+        if (any_path && m_nnested > 0)
+            throw kernel_exception(m_env, "higher inductive types with nested occurrences are not supported");
+        m_formal_kan = (any_path || any_idx) && m_nnested == 0;
+        if (m_formal_kan) {
+            optional<level> v = dec_level(m_result_level);
+            if (!v)
+                throw kernel_exception(m_env, sstream() << "higher inductive types and inductive families must live in `Type u` "
+                                       "(the result universe must be a successor)");
+            m_type_level = *v;
+        }
+    }
+
+    /* The boundary `c.boundary : Δ → (i⃗ : I) → Partial φ (T ps ix) := fun Δ i⃗ => u`. */
+    constant_info mk_boundary_info(name const & n, path_cnstr const & pc) {
+        auto partial = [](expr const & sub) {
+            buffer<expr> args;
+            expr const & fn = get_app_args(sub, args);
+            return mk_app(mk_cubical_const(cubical_prim::Partial, const_levels(fn)), args[1], args[0]);
+        };
+        expr type  = replace_pi_body(pc.m_orig_type, partial);
+        expr value = pi_to_lambda(pc.m_orig_type, [](expr const & sub) { return app_arg(sub); });
+        name b     = mk_boundary_name(n);
+        return constant_info(definition_val(b, m_lparams, type, value, reducibility_hints::mk_abbreviation(),
+                                            m_is_unsafe ? definition_safety::unsafe : definition_safety::safe, names(b)));
+    }
+
+    /* [KK] ordering: the type of `n` may only mention constructors declared before it. */
+    void check_cnstr_order(name const & n, expr const & t, name_set const & all_cnstrs, name_set const & declared) {
+        find(t, [&](expr const & e, unsigned) {
+                if (is_constant(e) && all_cnstrs.contains(const_name(e)) && !declared.contains(const_name(e)))
+                    throw kernel_exception(m_env, sstream() << "invalid boundary for constructor '" << n << "', it refers to constructor '"
+                                           << const_name(e) << "', which is not declared before it");
+                return false;
+            });
+    }
+
+    /* `φ` may only mention the interval arguments, and the datatypes being declared do not occur in it. */
+    void check_boundary(name const & n, path_cnstr const & pc, buffer<expr> const & fields) {
+        buffer<expr> args;
+        args.append(m_params);
+        args.append(fields);
+        optional<expr> sub = instantiate_pi_args(pc.m_orig_type, args);
+        lean_always_assert(sub);
+        expr phi = app_arg(app_fn(*sub));
+        if (has_ind_occ(phi))
+            throw kernel_exception(m_env, sstream() << "invalid path constructor '" << n << "', its cofibration mentions the datatype being declared");
+        find(phi, [&](expr const & e, unsigned) {
+                if (is_fvar(e)) {
+                    bool ok = false;
+                    for (size_t k = fields.size() - pc.m_ndims; k < fields.size(); k++)
+                        if (fields[k] == e) ok = true;
+                    if (!ok)
+                        throw kernel_exception(m_env, sstream() << "invalid path constructor '" << n
+                                               << "', its cofibration may only mention its interval arguments");
+                }
+                return false;
+            });
+    }
+
+    /* `(x₁ : A₁) → … → body` with the given binder infos, abstracting the free variables `xs` of `m_lctx`. */
+    expr mk_pi_bi(buffer<expr> const & xs, buffer<bool> const & implicit, expr const & body) const {
+        expr r = abstract(body, xs.size(), xs.data());
+        size_t i = xs.size();
+        while (i > 0) {
+            --i;
+            local_decl d = m_lctx.get_local_decl(xs[i]);
+            r = ::lean::mk_pi(d.get_user_name(), abstract(d.get_type(), i, xs.data()), r,
+                              implicit[i] ? mk_implicit_binder_info() : mk_binder_info());
+        }
+        return r;
+    }
+
+    /* Free variables used by the types and computation rules of `T.hcom` and `T.transpX`. */
+    struct formal_locals {
+        std::vector<expr> m_ixs;
+        expr m_r, m_s, m_phi, m_u, m_cap;
+        std::vector<expr> m_qs;
+        expr m_x;
+    };
+    std::vector<formal_locals> m_formal;
+
+    void declare_formal_ops() {
+        if (!m_formal_kan) return;
+        level v = m_type_level;
+        for (size_t d_idx = 0; d_idx < m_ind_types.size(); d_idx++) {
+            formal_locals f;
+            name const & T = m_ind_types[d_idx].get_name();
+            expr t = whnf(instantiate_pi_args(m_ind_types[d_idx].get_type(), m_params).value());
+            while (is_pi(t)) {
+                expr ix = mk_local_decl_for(t);
+                f.m_ixs.push_back(ix);
+                t = whnf(instantiate(binding_body(t), ix));
+            }
+            buffer<expr> ixs; for (expr const & e : f.m_ixs) ixs.push_back(e);
+            expr Tpsix = mk_app(mk_app(m_ind_cnsts[d_idx], m_params), ixs);
+            expr I     = mk_interval_type();
+            f.m_r   = mk_local_decl("r", I);
+            f.m_s   = mk_local_decl("s", I);
+            f.m_phi = mk_local_decl("φ", mk_cofib_type());
+            expr i  = mk_local_decl("i", I);
+            f.m_u   = mk_local_decl("u", mk_pi(i, mk_app(mk_cubical_const(cubical_prim::Partial, levels(v)), f.m_phi, Tpsix)));
+            f.m_cap = mk_local_decl("cap", mk_app(mk_cubical_const(cubical_prim::Sub, levels(v)), Tpsix, f.m_phi, mk_app(f.m_u, f.m_r)));
+            {
+                buffer<expr> xs; buffer<bool> impl;
+                for (expr const & p : m_params) { xs.push_back(p); impl.push_back(true); }
+                for (expr const & ix : ixs) { xs.push_back(ix); impl.push_back(true); }
+                xs.push_back(f.m_r); impl.push_back(false);
+                xs.push_back(f.m_s); impl.push_back(false);
+                xs.push_back(f.m_phi); impl.push_back(true);
+                xs.push_back(f.m_u); impl.push_back(false);
+                xs.push_back(f.m_cap); impl.push_back(false);
+                name n = mk_hit_hcom_name(T);
+                m_env.check_name(n);
+                m_env.add_core(constant_info(axiom_val(n, m_lparams, mk_pi_bi(xs, impl, Tpsix), m_is_unsafe)));
+            }
+            if (!ixs.empty()) {
+                buffer<expr> qs;
+                for (size_t k = 0; k < ixs.size(); k++) {
+                    expr j = mk_local_decl("i", I);
+                    buffer<expr> qj;
+                    for (expr const & q : qs) qj.push_back(mk_app(q, j));
+                    expr X = m_lctx.get_local_decl(ixs[k]).get_type();
+                    X = instantiate_rev(abstract(X, k, ixs.data()), k, qj.data());
+                    qs.push_back(mk_local_decl(name("q").append_after(static_cast<unsigned>(k + 1)), mk_pi(j, X)));
+                }
+                auto qs_at = [&](expr const & r) { buffer<expr> res; for (expr const & q : qs) res.push_back(mk_app(q, r)); return res; };
+                f.m_x = mk_local_decl("x", mk_app(mk_app(m_ind_cnsts[d_idx], m_params), qs_at(f.m_r)));
+                buffer<expr> xs; buffer<bool> impl;
+                for (expr const & p : m_params) { xs.push_back(p); impl.push_back(true); }
+                for (expr const & q : qs) { xs.push_back(q); impl.push_back(false); }
+                xs.push_back(f.m_r); impl.push_back(false);
+                xs.push_back(f.m_s); impl.push_back(false);
+                xs.push_back(f.m_x); impl.push_back(false);
+                name n = mk_hit_transpX_name(T);
+                m_env.check_name(n);
+                m_env.add_core(constant_info(axiom_val(n, m_lparams, mk_pi_bi(xs, impl, mk_app(mk_app(m_ind_cnsts[d_idx], m_params), qs_at(f.m_s))),
+                                                       m_is_unsafe)));
+                for (expr const & q : qs) f.m_qs.push_back(q);
+            }
+            m_formal.push_back(f);
+        }
+    }
+
+    void declare_boundaries() {
+        for (inductive_type const & ind_type : m_ind_types)
+            for (constructor const & cnstr : ind_type.get_cnstrs())
+                if (path_cnstr const * pc = get_path_cnstr(constructor_name(cnstr))) {
+                    constant_info b = mk_boundary_info(constructor_name(cnstr), *pc);
+                    m_env.check_name(b.get_name());
+                    m_env.add_core(b);
+                }
+    }
+
+    /* ---- The displayed translation `–ᴰ` of constructor terms [KK], giving the minor premises of path
+       constructors. `t : T ps ix` becomes `tᴰ : motive ix t`. ---- */
+
+    [[noreturn]] void throw_bad_boundary(name const & c, expr const & t) {
+        throw kernel_exception(m_env, sstream() << "invalid boundary for path constructor '" << c
+                               << "', it is not a constructor term; unsupported subterm: " << t);
+    }
+
+    /* `motive ix t` for `ty = T ps ix`. */
+    optional<expr> motive_app(expr const & ty, expr const & t) {
+        expr w = whnf(ty);
+        optional<size_t> idx = is_valid_ind_app(w);
+        if (!idx) return none_expr();
+        buffer<expr> ix;
+        get_I_indices(w, ix);
+        return some_expr(mk_app(mk_app(m_rec_infos[*idx].m_C, ix), t));
+    }
+
+    expr mk_minor_app(expr const & minor, buffer<expr> const & fields, buffer<expr> const & ihs, buffer<expr> const & dims, bool is_path) {
+        expr app = mk_app(mk_app(mk_app(minor, fields), ihs), dims);
+        if (!is_path) return app;
+        buffer<expr> all;
+        all.append(fields); all.append(ihs); all.append(dims);
+        optional<expr> sub = instantiate_pi_args(m_lctx.get_local_decl(minor).get_type(), all);
+        lean_always_assert(sub && is_cubical_prim_head(*sub, cubical_prim::Sub));
+        buffer<expr> sargs;
+        get_app_args(*sub, sargs);
+        return mk_outS(m_elim_level, sargs[0], sargs[1], sargs[2], app);
+    }
+
+    expr hit_D_fun(expr const & a, expr const & dom, name_map<expr> const & ihs, name const & c) {
+        expr ty = whnf(dom);
+        buffer<expr> xs;
+        while (is_pi(ty)) {
+            expr x = mk_local_decl_for(ty);
+            xs.push_back(x);
+            ty = whnf(instantiate(binding_body(ty), x));
+        }
+        return mk_lambda(xs, hit_D(mk_app(a, xs), ihs, c));
+    }
+
+    bool mentions_ih_var(expr const & e, name_map<expr> const & ihs) {
+        return static_cast<bool>(find(e, [&](expr const & t, unsigned) { return is_fvar(t) && ihs.find(fvar_name(t)); }));
+    }
+
+    expr hit_D_cnstr(expr const & fn, buffer<expr> const & args, expr const & minor, name_map<expr> const & ihs, name const & c, expr const & t) {
+        name const & c2 = const_name(fn);
+        if (const_levels(fn) != m_levels || args.size() < m_nparams) throw_bad_boundary(c, t);
+        for (size_t k = 0; k < m_nparams; k++)
+            if (args[k] != m_params[k]) throw_bad_boundary(c, t);
+        path_cnstr const * pc2 = get_path_cnstr(c2);
+        size_t nd = pc2 ? pc2->m_ndims : 0;
+        expr it = m_env.get(c2).get_type();
+        buffer<expr> ps; ps.append(m_params);
+        it = instantiate_pi_args(it, ps).value();
+        size_t nfields = 0;
+        for (expr e = it; is_pi(e); e = binding_body(e)) nfields++;
+        if (args.size() != m_nparams + nfields) throw_bad_boundary(c, t);
+        buffer<expr> fields, ihs2, dims;
+        for (size_t k = 0; k < nfields; k++) {
+            expr const & a = args[m_nparams + k];
+            expr dom = binding_domain(it);
+            if (k >= nfields - nd) {
+                dims.push_back(a);
+            } else {
+                fields.push_back(a);
+                if (is_rec_argument(dom))
+                    ihs2.push_back(hit_D_fun(a, dom, ihs, c));
+                else if (mentions_ih_var(a, ihs))
+                    throw_bad_boundary(c, a);
+            }
+            it = instantiate(binding_body(it), a);
+        }
+        return mk_minor_app(minor, fields, ihs2, dims, pc2 != nullptr);
+    }
+
+    expr hit_D(expr t, name_map<expr> const & ihs, name const & c) {
+        t = head_beta_mdata(t);
+        buffer<expr> args;
+        expr fn = get_app_args(t, args);
+        if (is_fvar(fn)) {
+            if (expr const * ih = ihs.find(fvar_name(fn))) {
+                for (expr const & a : args)
+                    if (mentions_ih_var(a, ihs)) throw_bad_boundary(c, t);
+                return mk_app(*ih, args);
+            }
+            throw_bad_boundary(c, t);
+        }
+        if (!is_constant(fn)) throw_bad_boundary(c, t);
+        if (expr const * m = m_minor_of.find(const_name(fn)))
+            return hit_D_cnstr(fn, args, *m, ihs, c, t);
+        expr const I = mk_interval_type();
+        level const u = m_elim_level;
+        switch (get_cubical_prim(const_name(fn))) {
+        case cubical_prim::Hcom:
+            if (args.size() == 6) {
+                expr const & A = args[0], & r = args[1], & s = args[2], & psi = args[3], & tb = args[4];
+                expr cap = head_beta_mdata(args[5]);
+                if (!is_cubical_prim_head(cap, cubical_prim::InS) || get_app_num_args(cap) != 3) throw_bad_boundary(c, t);
+                expr j = mk_local_decl("j", I);
+                optional<expr> Mj = motive_app(A, mk_app({fn, A, r, j, psi, tb, args[5]}));
+                if (!Mj) throw_bad_boundary(c, t);
+                expr i = mk_local_decl("i", I);
+                expr o = mk_local_decl("o", mk_isone(psi));
+                expr tube = mk_lambda(i, mk_lambda(o, hit_D(mk_app(tb, i, o), ihs, c)));
+                return mk_com(u, mk_lambda(j, *Mj), r, s, psi, tube, hit_D(app_arg(cap), ihs, c));
+            }
+            break;
+        case cubical_prim::Coe:
+            if (args.size() == 4) {
+                expr const & A = args[0], & r = args[1], & s = args[2], & a = args[3];
+                expr j = mk_local_decl("j", I);
+                optional<expr> Mj = motive_app(head_beta_mdata(mk_app(A, j)), mk_app({fn, A, r, j, a}));
+                if (!Mj) throw_bad_boundary(c, t);
+                return mk_coe(u, mk_lambda(j, *Mj), r, s, hit_D(a, ihs, c));
+            }
+            break;
+        case cubical_prim::OutS:
+            if (args.size() == 4) {
+                expr cap = head_beta_mdata(args[3]);
+                if (is_cubical_prim_head(cap, cubical_prim::InS) && get_app_num_args(cap) == 3)
+                    return hit_D(app_arg(cap), ihs, c);
+            }
+            break;
+        case cubical_prim::Sys:
+            if (args.size() == 6) {
+                optional<expr> target = motive_app(head_beta_mdata(mk_app(args[2], args[5])), t);
+                if (!target) throw_bad_boundary(c, t);
+                return mk_app(hit_D_P(mk_app(fn, 5, args.data()), *target, ihs, c), args[5]);
+            }
+            break;
+        default:
+            break;
+        }
+        throw_bad_boundary(c, t);
+    }
+
+    /* Translation of a partial element `P : Partial ψ (T ps ix)` to `Partial ψ target`. */
+    expr hit_D_P(expr P, expr const & target, name_map<expr> const & ihs, name const & c) {
+        P = head_beta_mdata(P);
+        level const u = m_elim_level;
+        if (is_lambda(P)) {
+            expr o = mk_local_decl(binding_name(P), binding_domain(P), binding_info(P));
+            return mk_lambda(o, hit_D(instantiate(binding_body(P), o), ihs, c));
+        }
+        if (is_cubical_prim_head(P, cubical_prim::Sys) && get_app_num_args(P) == 5) {
+            buffer<expr> args;
+            get_app_args(P, args);
+            expr o = mk_local_decl("o", mk_isone(mk_cof_or(args[0], args[1])));
+            return mk_sys(u, args[0], args[1], mk_lambda(o, target),
+                          hit_D_P(args[3], target, ihs, c), hit_D_P(args[4], target, ihs, c));
+        }
+        if (is_cubical_prim_head(P, cubical_prim::Absurd) && get_app_num_args(P) == 1) {
+            expr o = mk_local_decl("o", mk_isone(mk_cof_bot()));
+            return mk_absurd(u, mk_lambda(o, target));
+        }
+        throw_bad_boundary(c, P);
+    }
 
     /**
        \brief Check whether the type of each datatype is well typed, and do not contain free variables or meta variables,
@@ -441,6 +868,14 @@ public:
         // Constructors need to be checked in an environment containing the inductive types but in which said types are not known to be inductive. See issue #16649
         flet<environment> save_env(m_env, m_env);
         declare_inductive_types_as_axioms();
+        /* Cubical mode: constructors are checked in declaration order, each in an environment
+           containing the earlier ones (with their boundaries), as in [KK]. */
+        pending_path_ctors_scope pending;
+        name_set all_cnstrs, declared;
+        if (m_cubical)
+            for (inductive_type const & ind_type : m_ind_types)
+                for (constructor const & cnstr : ind_type.get_cnstrs())
+                    all_cnstrs.insert(constructor_name(cnstr));
         for (size_t idx = 0; idx < m_ind_types.size(); idx++) {
             inductive_type const & ind_type = m_ind_types[idx];
             name_set found_cnstrs;
@@ -453,7 +888,13 @@ public:
                 expr t = constructor_type(cnstr);
                 m_env.check_name(n);
                 check_no_metavar_no_fvar(m_env, n, t);
-                tc().check(t, m_lparams);
+                path_cnstr const * pc = get_path_cnstr(n);
+                if (m_cubical)
+                    check_cnstr_order(n, pc ? pc->m_orig_type : t, all_cnstrs, declared);
+                tc().check(pc ? pc->m_orig_type : t, m_lparams);
+                size_t arity = 0;
+                for (expr it = t; is_pi(it); it = binding_body(it)) arity++;
+                buffer<expr> fields;
                 size_t i = 0;
                 while (is_pi(t)) {
                     if (i < m_nparams) {
@@ -461,8 +902,16 @@ public:
                             throw kernel_exception(m_env, sstream() << "arg #" << (i + 1) << " of '" << n << "' "
                                                    << "does not match inductive datatypes parameters'");
                         t = instantiate(binding_body(t), m_params[i]);
+                    } else if (pc && i >= arity - pc->m_ndims) {
+                        /* interval argument of a path constructor */
+                        expr local = mk_local_decl_for(t);
+                        fields.push_back(local);
+                        t = instantiate(binding_body(t), local);
                     } else {
                         expr s = tc().ensure_type(binding_domain(t));
+                        if (m_cubical && !is_sort(s))
+                            throw kernel_exception(m_env, sstream() << "arg #" << (i + 1) << " of '" << n << "' "
+                                                   << "must be a fibrant type (in `Type u`)");
                         // the sort is ok IF
                         //   1- the type is impredicative, OR
                         //   2- its level is <= inductive datatype level
@@ -473,12 +922,25 @@ public:
                         if (!m_is_unsafe)
                             check_positivity(binding_domain(t), n, i);
                         expr local = mk_local_decl_for(t);
+                        fields.push_back(local);
                         t = instantiate(binding_body(t), local);
                     }
                     i++;
                 }
                 if (!is_valid_ind_app(t, idx))
                     throw kernel_exception(m_env, sstream() << "invalid return type for '" << n << "'");
+                if (m_cubical) {
+                    if (pc)
+                        check_boundary(n, *pc, fields);
+                    m_env.add_core(constant_info(axiom_val(n, m_lparams, constructor_type(cnstr), m_is_unsafe)));
+                    if (pc) {
+                        constant_info b = mk_boundary_info(n, *pc);
+                        m_env.check_name(b.get_name());
+                        m_env.add_core(b);
+                        pending.add(n, b.get_name());
+                    }
+                    declared.insert(n);
+                }
             }
         }
     }
@@ -640,7 +1102,8 @@ public:
                 t = whnf(t);
             }
             info.m_major = mk_local_decl("t", mk_app(mk_app(m_ind_cnsts[d_idx], m_params), info.m_indices));
-            expr C_ty = mk_sort(m_elim_level);
+            /* In cubical mode motives are fibrant (`Type u`), so that `coe`/`hcom` exist in them. */
+            expr C_ty = mk_sort(m_cubical ? mk_succ(m_elim_level) : m_elim_level);
             C_ty      = mk_pi(info.m_major, C_ty);
             C_ty      = mk_pi(info.m_indices, C_ty);
             name C_name("motive");
@@ -698,10 +1161,30 @@ public:
                     expr v_i    = mk_local_decl(u_i_decl.get_user_name().append_after("_ih"), v_i_ty, binder_info());
                     v.push_back(v_i);
                 }
-                expr minor_ty   = mk_pi(b_u, mk_pi(v, C_app));
+                expr minor_ty;
+                if (path_cnstr const * pc = get_path_cnstr(cnstr_name)) {
+                    /* `(δ : Δ) → ihs → (i⃗ : I) → Sub (motive ix (c ps δ i⃗)) φ uᴰ` */
+                    buffer<expr> delta, dims;
+                    for (size_t k = 0; k < b_u.size(); k++)
+                        (k + pc->m_ndims < b_u.size() ? delta : dims).push_back(b_u[k]);
+                    name_map<expr> ihs;
+                    for (size_t k = 0; k < u.size(); k++)
+                        ihs.insert(fvar_name(u[k]), v[k]);
+                    buffer<expr> args;
+                    args.append(m_params);
+                    args.append(b_u);
+                    expr sub = instantiate_pi_args(pc->m_orig_type, args).value();
+                    expr phi = app_arg(app_fn(sub));
+                    expr uD  = hit_D_P(app_arg(sub), C_app, ihs, cnstr_name);
+                    expr S   = mk_app(mk_cubical_const(cubical_prim::Sub, levels(m_elim_level)), C_app, phi, uD);
+                    minor_ty = mk_pi(delta, mk_pi(v, mk_pi(dims, S)));
+                } else {
+                    minor_ty = mk_pi(b_u, mk_pi(v, C_app));
+                }
                 name minor_name = cnstr_name.replace_prefix(ind_type_name, name());
                 expr minor      = mk_local_decl(minor_name, minor_ty);
                 m_rec_infos[d_idx].m_minors.push_back(minor);
+                m_minor_of.insert(cnstr_name, minor);
             }
             d_idx++;
         }
@@ -775,12 +1258,72 @@ public:
                 rec_app         = mk_app(mk_app(mk_app(mk_app(mk_app(rec_app, m_params), Cs), minors), it_indices), mk_app(u_i, xs));
                 v.push_back(mk_lambda(xs, rec_app));
             }
-            expr e_app    = mk_app(mk_app(minors[minor_idx], b_u), v);
+            expr e_app;
+            if (path_cnstr const * pc = get_path_cnstr(constructor_name(cnstr))) {
+                buffer<expr> delta, dims;
+                for (size_t k = 0; k < b_u.size(); k++)
+                    (k + pc->m_ndims < b_u.size() ? delta : dims).push_back(b_u[k]);
+                e_app = mk_minor_app(minors[minor_idx], delta, v, dims, true);
+            } else {
+                e_app = mk_app(mk_app(minors[minor_idx], b_u), v);
+            }
             expr comp_rhs = mk_lambda(m_params, mk_lambda(Cs, mk_lambda(minors, mk_lambda(b_u, e_app))));
             rules.push_back(recursor_rule(constructor_name(cnstr), b_u.size(), comp_rhs));
             minor_idx++;
         }
+        if (m_formal_kan)
+            mk_formal_rec_rules(d_idx, Cs, minors, rules);
         return recursor_rules(rules);
+    }
+
+    expr mk_rec_app(size_t d_idx, buffer<expr> const & Cs, buffer<expr> const & minors, buffer<expr> const & ix, expr const & t) {
+        expr rec = mk_constant(mk_rec_name(m_ind_types[d_idx].get_name()), get_rec_levels());
+        return mk_app(mk_app(mk_app(mk_app(mk_app(rec, m_params), Cs), minors), ix), t);
+    }
+
+    /* Computation rules of `T.rec` on `T.hcom` and `T.transpX` (DESIGN 4.3, 4.5). They are stored as
+       `recursor_rule`s keyed by the names of these formal constructors. */
+    void mk_formal_rec_rules(size_t d_idx, buffer<expr> const & Cs, buffer<expr> const & minors, buffer<recursor_rule> & rules) {
+        formal_locals const & f = m_formal[d_idx];
+        name const & T = m_ind_types[d_idx].get_name();
+        level const u  = m_elim_level;
+        expr const C   = Cs[d_idx];
+        expr const I   = mk_interval_type();
+        buffer<expr> ixs;
+        for (expr const & e : f.m_ixs) ixs.push_back(e);
+        auto mk_rhs = [&](buffer<expr> const & fields, expr const & body) {
+            return mk_lambda(m_params, mk_lambda(Cs, mk_lambda(minors, mk_lambda(fields, body))));
+        };
+        {
+            /* rec (T.hcom r s u cap) ↦ com (fun j => motive ix (T.hcom r j u cap)) r s (fun j o => rec (u j o)) (rec (outS cap)) */
+            expr hc   = mk_app(mk_app(mk_constant(mk_hit_hcom_name(T), m_levels), m_params), ixs);
+            expr j    = mk_local_decl("j", I);
+            expr M    = mk_lambda(j, mk_app(mk_app(C, ixs), mk_app({hc, f.m_r, j, f.m_phi, f.m_u, f.m_cap})));
+            expr i    = mk_local_decl("i", I);
+            expr o    = mk_local_decl("o", mk_isone(f.m_phi));
+            expr tube = mk_lambda(i, mk_lambda(o, mk_rec_app(d_idx, Cs, minors, ixs, mk_app(f.m_u, i, o))));
+            expr Tpsix = mk_app(mk_app(m_ind_cnsts[d_idx], m_params), ixs);
+            expr capv = mk_rec_app(d_idx, Cs, minors, ixs, mk_outS(m_type_level, Tpsix, f.m_phi, mk_app(f.m_u, f.m_r), f.m_cap));
+            buffer<expr> fields;
+            fields.append(ixs);
+            fields.push_back(f.m_r); fields.push_back(f.m_s); fields.push_back(f.m_phi); fields.push_back(f.m_u); fields.push_back(f.m_cap);
+            expr body = mk_com(u, M, f.m_r, f.m_s, f.m_phi, tube, capv);
+            rules.push_back(recursor_rule(mk_hit_hcom_name(T), fields.size(), mk_rhs(fields, body)));
+        }
+        if (!f.m_qs.empty()) {
+            /* rec (T.transpX q r s x) ↦ coe (fun j => motive (q j) (T.transpX q r j x)) r s (rec x) */
+            buffer<expr> qs;
+            for (expr const & q : f.m_qs) qs.push_back(q);
+            auto qs_at = [&](expr const & r) { buffer<expr> res; for (expr const & q : qs) res.push_back(mk_app(q, r)); return res; };
+            expr tx   = mk_app(mk_app(mk_constant(mk_hit_transpX_name(T), m_levels), m_params), qs);
+            expr j    = mk_local_decl("j", I);
+            expr M    = mk_lambda(j, mk_app(mk_app(C, qs_at(j)), mk_app({tx, f.m_r, j, f.m_x})));
+            expr body = mk_coe(u, M, f.m_r, f.m_s, mk_rec_app(d_idx, Cs, minors, qs_at(f.m_r), f.m_x));
+            buffer<expr> fields;
+            fields.append(qs);
+            fields.push_back(f.m_r); fields.push_back(f.m_s); fields.push_back(f.m_x);
+            rules.push_back(recursor_rule(mk_hit_transpX_name(T), fields.size(), mk_rhs(fields, body)));
+        }
     }
 
     /** \brief Declare recursors. */
@@ -854,6 +1397,45 @@ public:
                     throw kernel_exception(m_env, sstream() << "generated recursor computation rule for '"
                                            << constructor_name(cnstr) << "' is not type-preserving");
             }
+            if (m_formal_kan && m_has_large_elim)
+                check_formal_rec_rules(d_idx, rec_ci, rec_pre);
+        }
+    }
+
+    /* The rules on `T.hcom`/`T.transpX` are not constructor rules: check their right-hand sides fully. */
+    void check_formal_rec_rules(size_t d_idx, constant_info const & rec_ci, expr const & rec_pre) {
+        formal_locals const & f = m_formal[d_idx];
+        buffer<expr> Cs; collect_Cs(Cs);
+        buffer<expr> minors; collect_minor_premises(minors);
+        for (recursor_rule const & rule : rec_ci.to_recursor_val().get_rules()) {
+            buffer<expr> fields, ix;
+            name const & T = m_ind_types[d_idx].get_name();
+            if (rule.get_cnstr() == mk_hit_hcom_name(T)) {
+                fields.append(f.m_ixs.size(), f.m_ixs.data());
+                ix.append(fields);
+                fields.push_back(f.m_r); fields.push_back(f.m_s); fields.push_back(f.m_phi); fields.push_back(f.m_u); fields.push_back(f.m_cap);
+            } else if (rule.get_cnstr() == mk_hit_transpX_name(T)) {
+                fields.append(f.m_qs.size(), f.m_qs.data());
+                for (expr const & q : f.m_qs) ix.push_back(mk_app(q, f.m_s));
+                fields.push_back(f.m_r); fields.push_back(f.m_s); fields.push_back(f.m_x);
+            } else {
+                continue;
+            }
+            expr major = mk_app(mk_app(mk_constant(rule.get_cnstr(), m_levels), m_params), fields);
+            expr lhs   = mk_app(mk_app(rec_pre, ix), major);
+            buffer<expr> args;
+            args.append(m_params); args.append(Cs); args.append(minors); args.append(fields);
+            expr rhs = instantiate_lparams(rule.get_rhs(), rec_ci.get_lparams(), get_rec_levels());
+            rhs = head_beta_mdata(mk_app(rhs, args));
+            type_checker tcheck = tc();
+            expr expected = tcheck.infer(lhs);
+            expr actual   = tcheck.check(rhs, get_rec_lparams());
+            if (!tcheck.is_def_eq(actual, expected))
+                throw kernel_exception(m_env, sstream() << "generated recursor computation rule for '"
+                                       << rule.get_cnstr() << "' is not type-preserving");
+            if (!tcheck.is_def_eq(tcheck.whnf(lhs), tcheck.whnf(rhs)))
+                throw kernel_exception(m_env, sstream() << "generated recursor computation rule for '"
+                                       << rule.get_cnstr() << "' does not fire");
         }
     }
 
@@ -864,9 +1446,15 @@ public:
         init_K_target();
         check_large_elim();
         init_elim_level();
+        if (m_cubical)
+            init_formal_kan();
         check_constructors();
         declare_inductive_types();
         declare_constructors();
+        if (m_cubical) {
+            declare_boundaries();
+            declare_formal_ops();
+        }
         mk_rec_infos();
         declare_recursors();
         check_recursors();

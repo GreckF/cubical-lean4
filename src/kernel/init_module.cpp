@@ -14,6 +14,7 @@ Author: Leonardo de Moura
 #include "kernel/inductive.h"
 #include "kernel/quot.h"
 #include "kernel/cubical.h"
+#include "kernel/cubical_hit.h"
 #include "kernel/trace.h"
 
 namespace lean {
@@ -27,11 +28,13 @@ void initialize_kernel_module() {
     initialize_inductive();
     initialize_quot();
     initialize_cubical();
+    initialize_cubical_hit();
     initialize_trace();
 }
 
 void finalize_kernel_module() {
     finalize_trace();
+    finalize_cubical_hit();
     finalize_cubical();
     finalize_quot();
     finalize_inductive();

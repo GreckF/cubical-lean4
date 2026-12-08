@@ -16,6 +16,7 @@ add_library(
   quot.cpp
   cubical.cpp
   inductive.cpp
+  cubical_hit.cpp
   trace.cpp
 )
 

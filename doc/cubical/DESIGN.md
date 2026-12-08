@@ -251,6 +251,62 @@ Kernel-installed formal constructor (Cartesian variant of [CAgda] Sect. 3.2.4 / 
 Ordinary (non-higher) inductive families get `T.hcom` and `T.transpX` too; non-indexed
 non-higher types get neither.
 
+### 4.6 Implementation contract (K3, `src/kernel/cubical_hit.{h,cpp}`, `inductive.cpp`)
+
+Precise data produced by the kernel for an `inductDecl` in cubical mode:
+
+* **Path constructors** are recognised syntactically: the constructor type ends in
+  `Cubical.Sub A φ u` (exactly three arguments), and the *maximal run of trailing binders whose
+  domain is literally the constant `Cubical.I`* (at least one) are its interval arguments. All other
+  fields (of point and path constructors) must be fibrant (`Type _`). `u` must be a constructor term
+  in the grammar of 4.1, specifically: a lambda `fun (o : IsOne φ) => t`, `sys φ₁ φ₂ A a b` (with `a`,
+  `b` partial elements again) or `absurd`; terms `t : T ps ix` are recursive variables (possibly
+  applied), earlier constructors applied to the declaration's own parameters and levels,
+  `hcom {T ps ix'} r s ψ tube (inS t)`, `coe (fun j => T ps (ix j)) r s t`, `outS (inS t)`,
+  `sys … o`. `mdata` and beta-redexes are allowed. Anything else is rejected with "not a
+  constructor term". Constructors are checked in declaration order (across a mutual block), each
+  one in a scratch environment containing the earlier ones and their boundaries.
+* **Recursor**: in cubical mode *every* recursor's motive is `(ix) → T ps ix → Type u`, i.e.
+  `Sort (u+1)` for the recursor's first universe parameter `u` (motives must be fibrant so that
+  `coe`/`com` exist in them). Consequently `T.rec.{0}` eliminates into `Type`; the check
+  "motive level provably non-zero" of Sect. 1(3) is vacuous for kernel-generated recursors (K1:
+  `check_constant_cubical` must not reject `T.rec.{0, …}`; see below). Elaborator constructions
+  (`casesOn`, `recOn`, `below`, …) must read the motive universe from the recursor type.
+* Minor premise of a path constructor `c` with fields `δ` and interval arguments `i⃗`:
+  `(δ) → (ihs) → (i⃗ : I) → Sub.{u} (motive ix (c ps δ i⃗)) φ uᴰ`, binder order exactly that
+  (ihs for the recursive fields of `δ`, as for point constructors). Computation rule:
+  `T.rec ps motives minors ix (c ps δ i⃗) ↦ outS.{u} {…} {φ} {uᴰ[ihs := T.rec …]} (m_c δ ihs i⃗)`.
+* A constructor is a path constructor iff the right-hand side of its recursor rule is (under the
+  lambdas) an `outS` application and `c.boundary` is a definition. This *is* the registry: no
+  extra state. `c.boundary : (ps) → Δ → (i⃗ : I) → Partial.{v} φ (T ps ix) := fun ps Δ i⃗ => u`
+  (abbreviation; binder infos copied from the constructor).
+* **Formal operations** exist iff the declaration has a path constructor or an index, has no nested
+  occurrences, and has large elimination; the result sort must be `Sort (v+1)` (or a `max` of
+  successors). For each `T` of the mutual block:
+  * `T.hcom.{ls} : {ps} → {ix} → (r s : I) → {φ : F} → (u : (i : I) → Partial.{v} φ (T ps ix)) →
+    Sub.{v} (T ps ix) φ (u r) → T ps ix` (axiom);
+  * if `T` has indices `ix₁ … ixₙ`: `T.transpX.{ls} : {ps} → (q₁ : (i : I) → X₁) → … →
+    (qₙ : (i : I) → Xₙ[ixₖ := qₖ i]) → (r s : I) → T ps (q⃗ r) → T ps (q⃗ s)` (axiom; one line per
+    index, dependent indices substituted).
+  * `T.rec` has two extra `RecursorRule`s *after* the constructor rules, with `ctor` = `T.hcom`
+    (`nfields` = #indices + 5) and `T.transpX` (`nfields` = #indices + 3). `RecursorVal.numMinors`
+    is unchanged (no minor premises for formal constructors). Code iterating over `rules`
+    assuming one per constructor must skip these.
+* **Reduction hooks** (registered as the `"hit"` `cubical_extension`): `m_whnf_core_step` =
+  boundary rule of path constructors, `T.hcom r r … ↦ outS cap`, `T.hcom … ↦ u s 1` if `φ ≡ ⊤`,
+  `T.transpX q r r x ↦ x`; `m_hcom`: `hcom {T ps ix} ↦ T.hcom`; `m_coe`: with constant parameters
+  and indices, `coe (fun i => T ps (ix i)) r s a ↦ T.transpX ps (fun i => ix i) r s a` (no
+  inspection of `a`); otherwise `a` is put in whnf and the coercion is pushed through constructors
+  (fields coerced telescopically along the parameter line; path constructors corrected by
+  `T.hcom s r φ (fun j o => coe (line of c's index) j s (c.boundary … o)) (inS (c …))`; for families
+  the result is then `T.transpX (ps s) q⃗ 0 1 _` where `q⃗` is the componentwise composition
+  `Qₖ(j, i) = com Xₖ r i [j=0 ↦ ix_c, j=1 ↦ ix] (ix_c r)`, `qₖ j = Qₖ(j, s)`) and into `T.hcom`
+  (tube and cap). `coe` with varying parameters on `T.transpX …` is stuck (gap).
+  `m_claims_inductive(T)` iff `T.hcom` exists.
+* Not supported yet: path-typed recursive fields (`p : PathP (fun _ => T) x y`, needed for
+  `squash : (p q : x ≡ y) → p ≡ q`), HITs with nested occurrences, formal operations for nested
+  inductive families.
+
 ## 5. Glue and the universe
 
 `init_cubical_glue` is a second kernel command, run in the cubical prelude once the prelude has
