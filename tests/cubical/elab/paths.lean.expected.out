@@ -1,0 +1,22 @@
+refl a : PathP (fun _ => A) a a
+fun p => p.app i0 : PathP (fun _ => A) a b → A
+paths.lean:19:34: error: Type mismatch
+  refl b
+has type
+  PathP (fun _ => A) b b
+but is expected to have type
+  PathP (fun _ => A) (p.app i0) b
+paths.lean:21:29: error: Type mismatch
+  PathP.lam fun _i => a
+has type
+  PathP (fun _ => A) a a
+but is expected to have type
+  PathP (fun _ => A) a b
+paths.lean:42:82: error: Application type mismatch: The argument
+  inS b
+has type
+  Sub A ?m.5 fun o => b
+but is expected to have type
+  Sub A ((F.eq i i0).or (F.eq i i1)) (sys (fun o => a) fun o => p.app i0)
+in the application
+  hcom i0 i1 (fun k => sys (fun o => a) fun o => p.app k) (inS b)

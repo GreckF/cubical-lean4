@@ -1,0 +1,16 @@
+S1.loop : I → S1
+@S1.rec : {motive : S1 → Type u_1} →
+  {base : motive S1.base} →
+    ((i : I) → Sub (motive (S1.loop i)) ((F.eq i i0).or (F.eq i i1)) (sys (fun o => base) fun o => base)) →
+      (t : S1) → motive t
+Circle.loop : I → Circle
+@Susp.merid : {A : Type u_1} → A → I → Susp A
+Torus.square : I → I → Torus
+fun {A} a p => a
+fun {A} a p i => p.app i
+hit.lean:50:71: error: Type mismatch
+  inS b
+has type
+  Sub A ?m.5 fun o => b
+but is expected to have type
+  Sub A ((F.eq x✝ i0).or (F.eq x✝ i1)) (sys (fun o => a) fun o => a)

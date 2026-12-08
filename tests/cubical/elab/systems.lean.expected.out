@@ -1,0 +1,12 @@
+fun i => sys (fun o => a) fun o => b : (i : I) → PartialP ((F.eq i i0).or (F.eq i i1)) fun o => A
+systems.lean:23:71: error: Type mismatch
+  u
+has type
+  Partial (F.eq i i0) A
+but is expected to have type
+  Partial (F.eq i i1) A
+systems.lean:29:74: error: the branches of the system for
+  F.eq i i0
+and
+  F.eq i i0
+do not agree on their intersection

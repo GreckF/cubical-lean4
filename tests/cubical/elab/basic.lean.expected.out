@@ -1,0 +1,24 @@
+2 : Nat
+5
+12
+2
+Bool.false
+{ x := 2, y := 1 }
+0
+2
+@Point.rec : {α : Type u_2} →
+  {motive : Point α → Type u_1} → ((x y : α) → motive { x := x, y := y }) → (t : Point α) → motive t
+@Point.casesOn : {α : Type u_2} →
+  {motive : Point α → Type (u_1 + 1)} → (t : Point α) → ((x y : α) → motive { x := x, y := y }) → motive t
+@Point.recOn : {α : Type u_2} →
+  {motive : Point α → Type (u_1 + 1)} → (t : Point α) → ((x y : α) → motive { x := x, y := y }) → motive t
+structure Point.{u} (α : Type u) : Type u
+number of parameters: 1
+fields:
+  Point.x : α
+  Point.y : α
+constructor:
+  Point.mk.{u} {α : Type u} (x y : α) : Point α
+basic.lean:45:7: error(lean.unknownIdentifier): Unknown constant `Point.noConfusion`
+basic.lean:46:7: error(lean.unknownIdentifier): Unknown constant `Point.mk.injEq`
+basic.lean:49:4: error: (kernel) cubical mode: `Prop` and universes `Sort u` that may be `Prop` are not allowed, use `Type u`

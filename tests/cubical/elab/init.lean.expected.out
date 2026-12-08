@@ -1,0 +1,6 @@
+Cubical.I : Cubical.SSet
+Cubical.coe : (A : Cubical.I → Type u_1) → (r s : Cubical.I) → A r → A s
+@Cubical.hcom : {A : Type u_1} →
+  (r : Cubical.I) → Cubical.I → {φ : Cubical.F} → (u : Cubical.I → Cubical.Partial φ A) → Cubical.Sub A φ (u r) → A
+Cubical.PathP : (A : Cubical.I → Type u_1) → A Cubical.i0 → A Cubical.i1 → Type u_1
+init.lean:11:0: error: `init_cubical`: the environment is already cubical
