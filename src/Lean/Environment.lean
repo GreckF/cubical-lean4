@@ -229,6 +229,12 @@ structure Environment where
   -/
   quotInit    : Bool := false
   /--
+  `cubicalInit = true` if the cubical primitives (`Cubical.I`, ...) have been installed by the kernel
+  (command `init_cubical`). In this mode the kernel rejects `Prop`, axioms and `Quot`, and enables the
+  Cartesian cubical rules. See `doc/cubical/DESIGN.md`.
+  -/
+  cubicalInit : Bool := false
+  /--
   Diagnostic information collected during kernel execution.
 
   Remark: We store kernel diagnostic information in an environment field to simplify the interface
@@ -331,6 +337,14 @@ private def markQuotInit (env : Environment) : Environment :=
 @[export lean_environment_quot_init]
 private def isQuotInit (env : Environment) : Bool :=
   env.quotInit
+
+@[export lean_environment_mark_cubical_init]
+private def markCubicalInit (env : Environment) : Environment :=
+  { env with cubicalInit := true }
+
+@[export lean_environment_cubical_init]
+def isCubicalInit (env : Environment) : Bool :=
+  env.cubicalInit
 
 /-- Type check given declaration and add it to the environment -/
 @[extern "lean_add_decl"]
@@ -2850,6 +2864,11 @@ def finalizeImport (s : ImportState) (imports : Array Import) (opts : Options) (
       regions      := modules.flatMap (·.parts.map (·.2)) ++ modules.flatMap (·.irParts.map (·.2))
     }
   }
+  -- A cubical module never imports `Init.Prelude`; its environment is recognized by the
+  -- kernel-installed `Cubical.I`.
+  let cubicalInit := (privateBase.find? `Cubical.I).isSome
+  let privateBase := { privateBase with
+    cubicalInit, quotInit := privateBase.quotInit && !cubicalInit }
   let publicBase := { privateBase with constants := { map₁ := publicImported }, header.regions := #[] }
   let extensions ← setImportedEntries privateBase.extensions moduleData
   -- fall back to basic data when not in server
