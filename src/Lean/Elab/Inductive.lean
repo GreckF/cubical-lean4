@@ -263,6 +263,8 @@ where
             let type ← checkParamOccs type
             trace[Elab.inductive] "checkParamOccs {ctorView.declName} : {type}"
             forallTelescopeReducing type fun _ resultingType => do
+              -- cubical: the resulting type of a path constructor is a boundary marker redex
+              let resultingType ← if (← getEnv).isCubical then whnfCore resultingType else pure resultingType
               unless resultingType.getAppFn == indFVar do
                 throwUnexpectedResultingTypeMismatch resultingType indFVar ctorView.declName ctorType
               unless (← isType resultingType) do

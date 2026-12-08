@@ -99,6 +99,10 @@ notions of equivalence it refers to.
 @[builtin_command_parser] def «init_cubical_glue» := leading_parser
   "init_cubical_glue"
 
+/-- `#reduce e` in cubical mode (the usual `#reduce` syntax is declared in `Init`). -/
+@[builtin_command_parser] def cubicalReduce := leading_parser
+  whenCubical ("#reduce " >> termParser)
+
 end Command
 
 end Lean.Parser

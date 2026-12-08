@@ -7,6 +7,8 @@ module
 
 prelude
 public import Lean.Elab.Command
+import Lean.Meta.Reduce
+import Lean.Elab.Term
 public import Lean.Elab.Cubical.Syntax
 public import Lean.Meta.Cubical.WHNF
 
@@ -52,5 +54,12 @@ def applyKernelCommand (f : Kernel.Environment → Except Kernel.Exception Kerne
     unless (← getEnv).isCubical do
       throwError "`init_cubical_glue` requires a cubical environment (run `init_cubical` first)"
     throwError "`init_cubical_glue` is not supported by this kernel yet"
+
+@[builtin_command_elab Parser.Command.cubicalReduce] def elabCubicalReduce : CommandElab := fun stx =>
+  withoutModifyingEnv <| runTermElabM fun _ => Term.withDeclName `_reduce do
+    let e ← Term.elabTerm stx[1] none
+    Term.synthesizeSyntheticMVarsNoPostponing
+    let e ← Term.levelMVarToParam (← instantiateMVars e)
+    logInfoAt stx[0] (← Meta.reduce e (explicitOnly := true) (skipProofs := true) (skipTypes := true))
 
 end Lean.Elab.Cubical
