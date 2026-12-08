@@ -2554,6 +2554,14 @@ private def whnfCoreAtDefEq (e : Expr) : MetaM Expr := do
   else
     whnfCore e
 
+/--
+Cubical definitional equality rules (`doc/cubical/DESIGN.md`, Sect. 6): restriction under `IsOne`
+binders, cofibration equivalence, `IsOne` irrelevance, `Sub`/`PathP` eta. Implemented in
+`Lean.Meta.Cubical.DefEq`; only called in cubical environments.
+-/
+@[extern "lean_cubical_meta_is_def_eq"]
+opaque cubicalIsDefEq? : Expr → Expr → MetaM LBool
+
 set_option compiler.ignoreBorrowAnnotation true in
 @[export lean_is_expr_def_eq]
 partial def isExprDefEqAuxImpl (t : Expr) (s : Expr) : MetaM Bool := withIncRecDepth do
@@ -2564,6 +2572,7 @@ partial def isExprDefEqAuxImpl (t : Expr) (s : Expr) : MetaM Bool := withIncRecD
     else
       return m!"{t} =?= {s}") do
   checkSystem "isDefEq"
+  whenUndefDo (if (← getEnv).isCubical then cubicalIsDefEq? t s else pure .undef) do
   whenUndefDo (isDefEqQuick t s) do
   whenUndefDo (isDefEqProofIrrel t s) do
   /-

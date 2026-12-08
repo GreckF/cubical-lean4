@@ -180,33 +180,48 @@ def throwTypeExpected {α} (type : Expr) : MetaM α :=
   throwError "type expected{indentExpr type}"
 
 /--
-If `type : sort` and `sort` reduces to `Sort u` for some `u`, then `getLevel type` returns `u`.
-
-If `sort` is an assignable MVar, then `getLevel type` produces a fresh level metavariable `?u`,
-assigns the MVar to `Sort ?u` and returns `?u`.
+Like `getLevel`, but also accepts pretypes `type : Cubical.SSet.{u}` (`doc/cubical/DESIGN.md`,
+Sect. 2.1), returning `(u, true)` for them.
 -/
-def getLevel (type : Expr) : MetaM Level := do
+def getLevelOrSSetLevel (type : Expr) : MetaM (Level × Bool) := do
   let typeType ← inferType type
   let typeType ← whnfD typeType
   match typeType with
-  | Expr.sort lvl     => return lvl
+  | Expr.sort lvl     => return (lvl, false)
   | Expr.mvar mvarId  =>
     if (← mvarId.isReadOnlyOrSyntheticOpaque) then
       throwTypeExpected type
     else
       let lvl ← mkFreshLevelMVar
       mvarId.assign (mkSort lvl)
-      return lvl
+      return (lvl, false)
+  | .const `Cubical.SSet [lvl] => return (lvl, true)
   | _ => throwTypeExpected type
+
+/--
+If `type : sort` and `sort` reduces to `Sort u` for some `u`, then `getLevel type` returns `u`.
+
+If `sort` is an assignable MVar, then `getLevel type` produces a fresh level metavariable `?u`,
+assigns the MVar to `Sort ?u` and returns `?u`.
+-/
+def getLevel (type : Expr) : MetaM Level :=
+  return (← getLevelOrSSetLevel type).1
 
 private def inferForallType (e : Expr) : MetaM Expr :=
   forallTelescope e fun xs e => do
-    let lvl  ← getLevel e
-    let lvl  ← xs.foldrM (init := lvl) fun x lvl => do
-      let xType    ← inferType x
-      let xTypeLvl ← getLevel xType
-      return mkLevelIMax' xTypeLvl lvl
-    return mkSort lvl.normalize
+    let r ← getLevelOrSSetLevel e
+    -- A Pi type with a pretype as domain or codomain is a pretype.
+    let (lvl, sset) ← xs.foldrM (init := r) fun x (lvl, sset) => do
+      let xType ← inferType x
+      let (xTypeLvl, xSSet) ← getLevelOrSSetLevel xType
+      if sset || xSSet then
+        return (mkLevelMax' xTypeLvl lvl, true)
+      else
+        return (mkLevelIMax' xTypeLvl lvl, false)
+    if sset then
+      return mkConst `Cubical.SSet [lvl.normalize]
+    else
+      return mkSort lvl.normalize
 
 /-- Infer type of lambda and let expressions -/
 private def inferLambdaType (e : Expr) : MetaM Expr :=
@@ -507,6 +522,7 @@ form `A_1 → ... → A_n → Sort _`.
 Remark: `type` can be a dependent arrow. -/
 private partial def isArrowType : Expr → Nat → MetaM LBool
   | .sort ..,         0   => return LBool.true
+  | .const n _,       0   => return if n == `Cubical.SSet then LBool.true else LBool.undef
   | .forallE ..,      0   => return LBool.false
   | .forallE _ _ b _, n+1 => isArrowType b n
   | .letE _ _ _ b _,  n   => isArrowType b n
@@ -558,6 +574,7 @@ def isType (e : Expr) : MetaM Bool := do
     let type ← whnfD type
     match type with
     | .sort .. => return true
+    | .const `Cubical.SSet _ => return true
     | _        => return false
 
 def typeFormerTypeLevelQuick : Expr → Option Level

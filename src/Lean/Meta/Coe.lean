@@ -100,6 +100,13 @@ def coerceSimple? (expr expectedType : Expr) : MetaM (LOption Expr) := do
 def coerceToFunction? (expr : Expr) : MetaM (Option Expr) := do
   -- constructing expression manually because mkAppM wouldn't assign universe mvars
   let α ← inferType expr
+  if (← getEnv).isCubical then
+    -- Cubical mode has no `CoeFun`; a path `p : PathP A a b` is applied to an interval term `r`
+    -- as `PathP.app p r`.
+    let α ← whnf α
+    if α.isAppOfArity `Cubical.PathP 3 then
+      return mkAppN (mkConst `Cubical.PathP.app α.getAppFn.constLevels!) (α.getAppArgs.push expr)
+    return none
   let u ← getLevel α
   let v ← mkFreshLevelMVar
   let γ ← mkFreshExprMVar (← mkArrow α (mkSort v))
@@ -112,6 +119,7 @@ def coerceToFunction? (expr : Expr) : MetaM (Option Expr) := do
 
 /-- Coerces `expr` to a type. -/
 def coerceToSort? (expr : Expr) : MetaM (Option Expr) := do
+  if (← getEnv).isCubical then return none
   -- constructing expression manually because mkAppM wouldn't assign universe mvars
   let α ← inferType expr
   let u ← getLevel α
@@ -257,6 +265,13 @@ or `.undef` if we need more metavariable assignments.
 applied.
 -/
 def coerceCollectingNames? (expr expectedType : Expr) : MetaM (LOption (Expr × List Name)) := do
+  if (← getEnv).isCubical then
+    -- Only path application is available in cubical mode.
+    if (← whnfR expectedType).isForall then
+      if let some fn ← coerceToFunction? expr then
+        if ← isDefEq (← inferType fn) expectedType then
+          return .some (fn, [])
+    return .none
   if let some lifted ← coerceMonadLift? expr expectedType then
     return .some (lifted, [])
   if (← whnfR expectedType).isForall then

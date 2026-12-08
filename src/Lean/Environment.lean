@@ -912,6 +912,34 @@ def addDeclCore (env : Environment) (maxHeartbeats : USize) (maxRecDepth : USize
 
   return env
 
+/--
+Whether this is a cubical environment, i.e. `init_cubical` has been run or a cubical module has been
+imported. See `doc/cubical/DESIGN.md`.
+-/
+def isCubical (env : Environment) : Bool :=
+  env.base.private.cubicalInit
+
+/--
+Replaces the kernel environment by `kenv`, which must extend the current one by (at most) the
+constants `newConsts`, and makes these constants known to the elaborator. This is the plumbing for
+kernel commands that install primitives, such as `init_cubical`.
+-/
+def setKernelEnvAddingConsts (env : Environment) (kenv : Kernel.Environment) (newConsts : Array Name) :
+    Environment := Id.run do
+  let mut env := env.setCheckedSync kenv
+  for n in newConsts do
+    let some info := kenv.find? n | continue
+    env := env.registerConstAdded n
+    let ac : AsyncConst := {
+      constInfo := .ofConstantInfo info
+      exts? := none
+      aconstsImpl := .pure <| .mk (α := AsyncConsts) default
+    }
+    env := { env with
+      asyncConstsMap.private := env.asyncConstsMap.private.add ac
+      asyncConstsMap.public := env.asyncConstsMap.public.add ac }
+  return env
+
 @[inherit_doc Kernel.Environment.constants]
 def constants (env : Environment) : ConstMap :=
   env.toKernelEnv.constants

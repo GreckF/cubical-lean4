@@ -650,6 +650,14 @@ partial def consumeUnusedLet (e : Expr) (consumeNondep : Bool := false) : Expr :
   | _ => e
 
 /--
+One reduction step of the cubical primitives and of the constants generated for higher inductive
+types (`doc/cubical/DESIGN.md`, Sect. 2.4 and 4). Implemented in `Lean.Meta.Cubical.WHNF`; only
+called in cubical environments, on applications of axioms, constructors and stuck recursors.
+-/
+@[extern "lean_cubical_meta_whnf_core_step"]
+opaque cubicalWhnfCoreStep? : Expr → MetaM (Option Expr)
+
+/--
 Apply beta-reduction, zeta-reduction (i.e., unfold let local-decls), iota-reduction,
 expand let-expressions, expand assigned meta-variables, unfold aux declarations.
 -/
@@ -699,7 +707,7 @@ where
             let .const cname lvls := f'.getAppFn | return e
             let some cinfo := (← getEnv).find? cname | return e
             match cinfo with
-            | .recInfo rec    => reduceRec rec lvls e.getAppArgs (fun _ => return e) (fun e => do recordUnfold cinfo.name; go e)
+            | .recInfo rec    => reduceRec rec lvls e.getAppArgs (fun _ => cubicalStep e) (fun e => do recordUnfold cinfo.name; go e)
             | .quotInfo rec   => reduceQuotRec rec e.getAppArgs (fun _ => return e) (fun e => do recordUnfold cinfo.name; go e)
             | c@(.defnInfo _) => do
               if (← isAuxDef c.name) then
@@ -707,7 +715,8 @@ where
                 deltaBetaDefinition c lvls e.getAppRevArgs (fun _ => return e) go
               else
                 return e
-            | .axiomInfo val => recordUnfoldAxiom val.name; return e
+            | .axiomInfo val => recordUnfoldAxiom val.name; cubicalStep e
+            | .ctorInfo _ => cubicalStep e
             | _ => return e
       | .proj _ i c =>
         let k (c : Expr) := do
@@ -721,6 +730,11 @@ where
         -- Remark: If the current transparency setting is `reducible`, we should not increase it to `instances`
         | .yesWithDeltaI => k (← whnfAtMostI c)
       | _ => unreachable!
+  cubicalStep (e : Expr) : MetaM Expr := do
+    if (← getEnv).isCubical then
+      if let some e' ← cubicalWhnfCoreStep? e then
+        return (← go e')
+    return e
 
 private abbrev SmartUnfoldingM := StateRefT (ExprStructMap Expr) (OptionT MetaM)
 
