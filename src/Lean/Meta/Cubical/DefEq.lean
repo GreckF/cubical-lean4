@@ -126,11 +126,26 @@ private def isDefEqPathEta? (t s : Expr) : MetaM LBool := do
   let g := mkLambda `i .default mkI (mkPathPApp (us.headD Level.zero) A a b s (mkBVar 0))
   toLBoolM <| Meta.isExprDefEqAux f g
 
+/--
+A type metavariable `?m : Sort ?u` (e.g. an omitted binder type) about to be unified with a type in
+`SSet` (e.g. `I`) is retyped to `SSet`, so that the assignment type-checks.
+-/
+private def retypeSortMVar (t s : Expr) : MetaM Unit := do
+  let .mvar mvarId := t | return
+  if s.isMVar then return
+  if (← mvarId.isAssigned) || !(← mvarId.isAssignable) then return
+  let .sort _ ← whnfR (← instantiateMVars (← mvarId.getDecl).type) | return
+  let some sTy ← observing? (do whnfR (← inferType s)) | return
+  if sTy.isConstOf SSetName || sTy.isAppOf SSetName then
+    mvarId.setType sTy
+
 set_option compiler.ignoreBorrowAnnotation true in
 /-- Implementation of `Lean.Meta.cubicalIsDefEq?`. -/
 @[export lean_cubical_meta_is_def_eq]
 def isDefEqImpl (t s : Expr) : MetaM LBool := do
   if t == s then return .undef
+  retypeSortMVar t s
+  retypeSortMVar s t
   if t.isLambda || s.isLambda then
     let r ← isDefEqPartial? t s
     if r != .undef then return r
