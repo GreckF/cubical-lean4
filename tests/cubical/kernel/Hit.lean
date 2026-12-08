@@ -383,3 +383,5 @@ def main : IO Unit := do
   let env ← testVec env
   testNegative env
   summary
+
+#eval main
