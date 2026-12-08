@@ -18,6 +18,7 @@ public import Lean.Meta.Cubical.WHNF
 
 `init_cubical` asks the kernel to install the cubical primitives (`doc/cubical/DESIGN.md`,
 Sect. 2) into the (empty) environment and makes the new constants known to the elaborator.
+`init_cubical_glue` checks the prelude's equivalence definitions and installs `Glue` (Sect. 5).
 -/
 
 public section
@@ -52,7 +53,7 @@ def applyKernelCommand (f : Kernel.Environment → Except Kernel.Exception Kerne
   liftCoreM do
     unless (← getEnv).isCubical do
       throwError "`init_cubical_glue` requires a cubical environment (run `init_cubical` first)"
-    throwError "`init_cubical_glue` is not supported by this kernel yet"
+    applyKernelCommand Kernel.Environment.initCubicalGlue
 
 @[builtin_command_elab Parser.Command.cubicalReduce] def elabCubicalReduce : CommandElab := fun stx =>
   withoutModifyingEnv <| runTermElabM fun _ => Term.withDeclName `_reduce do

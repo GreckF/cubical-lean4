@@ -17,6 +17,7 @@ add_library(
   cubical.cpp
   inductive.cpp
   cubical_hit.cpp
+  cubical_glue.cpp
   trace.cpp
 )
 

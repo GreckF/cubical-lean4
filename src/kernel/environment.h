@@ -77,6 +77,9 @@ class LEAN_EXPORT environment : public object_ref {
 public:
     /** \brief Install the cubical primitives (DESIGN Sect. 2) and enter cubical mode. */
     environment add_cubical() const;
+    /** \brief Check the prelude shapes and install `Glue`, `glue`, `unglue`, `box`, `cap` (DESIGN Sect. 5).
+        Implemented in `cubical_glue.cpp`. */
+    environment add_cubical_glue() const;
     environment(environment const & other):object_ref(other) {}
     environment(environment && other) noexcept:object_ref(std::move(other)) {}
     explicit environment(b_obj_arg o, bool b):object_ref(o, b) {}

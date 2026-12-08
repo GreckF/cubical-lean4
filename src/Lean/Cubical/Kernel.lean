@@ -32,6 +32,17 @@ def Environment.initCubical (env : Kernel.Environment) : Except Kernel.Exception
   else
     .error <| .other "`init_cubical` requires an environment without any constant (a cubical development must not import `Init`)"
 
+@[extern "lean_kernel_init_cubical_glue"]
+private opaque Environment.initCubicalGlueCore (env : Kernel.Environment) : Except Kernel.Exception Kernel.Environment
+
+/--
+Checks the shapes of the prelude's `Sigma`, `Cubical.isContr`, `Cubical.fiber`, `Cubical.isEquiv`,
+`Cubical.Equiv` and `Cubical.coeIsEquiv`, then installs `Cubical.Glue`, `Cubical.glue`,
+`Cubical.unglue`, `Cubical.box` and `Cubical.cap` (`doc/cubical/DESIGN.md`, Sect. 5).
+-/
+def Environment.initCubicalGlue (env : Kernel.Environment) : Except Kernel.Exception Kernel.Environment :=
+  initCubicalGlueCore env
+
 /--
 One step of the kernel's cubical reduction rules (primitives, Kan operations and the rules of
 registered kernel extensions) at the head of `e`, or `none` if no rule applies. `e` must not contain
