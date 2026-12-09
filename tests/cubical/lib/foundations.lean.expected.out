@@ -16,3 +16,8 @@ has type
   PathP (fun _ => P a (refl a)) d d
 but is expected to have type
   PathP (fun _ => P a (refl a)) (J P d (refl a)) d
+@isSetEquiv : {A : Type u_1} → {B : Type u_2} → isSet B → isSet (Equiv A B)
+@isOfHLevelSigma : {A : Type u_1} →
+  {B : A → Type u_2} → (n : Nat) → isOfHLevel n A → ((a : A) → isOfHLevel n (B a)) → isOfHLevel n (Sigma B)
+@funExtEquiv : {A : Type u_1} →
+  {B : A → Type u_2} → {f g : (a : A) → B a} → Equiv (Homotopy f g) (PathP (fun _ => (a : A) → B a) f g)

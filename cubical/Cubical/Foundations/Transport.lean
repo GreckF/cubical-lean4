@@ -111,6 +111,22 @@ def transToPathP {a b c : A} {p : b ≡ c} {q : a ≡ b} {r : a ≡ c}
 
 end
 
+/-! ## Transport in type formers (definitional, by the Kan rules) -/
+
+section
+variable {A B : I → Type u}
+
+/-- Transport of a function: conjugation by the transports of domain and codomain. -/
+def coeFun (f : A i0 → B i0) :
+    coe (fun i => A i → B i) i0 i1 f ≡ fun x => coe B i0 i1 (f (coe A i1 i0 x)) := refl _
+
+/-- Transport of a pair is componentwise. -/
+def coeProd (x : Prod (A i0) (B i0)) :
+    coe (fun i => Prod (A i) (B i)) i0 i1 x ≡ Prod.mk (coe A i0 i1 x.fst) (coe B i0 i1 x.snd) :=
+  refl _
+
+end
+
 /-! ## Further forms of `J` -/
 
 section

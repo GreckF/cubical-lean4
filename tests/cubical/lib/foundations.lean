@@ -72,3 +72,13 @@ example {A : Type u} (a : A) (P : (x : A) → a ≡ x → Type u) (d : P a (refl
     J P d (refl a) ≡ d := refl d
 example {A : Type u} (a : A) (P : (x : A) → a ≡ x → Type u) (d : P a (refl a)) :
     J P d (refl a) ≡ d := JRefl P d
+
+-- transport in type formers is definitional
+example (f : Bool → Bool) :
+    transport (fun i => ua notEquiv i → Bool) f ≡ fun x => coe (fun _ => Bool) i0 i1 (f (transportInv (ua notEquiv) x)) :=
+  refl _
+example : transport (fun i => Prod (ua notEquiv i) Bool) (Prod.mk Bool.true Bool.true) ≡
+    Prod.mk Bool.false Bool.true := refl _
+#check @isSetEquiv
+#check @isOfHLevelSigma
+#check @funExtEquiv

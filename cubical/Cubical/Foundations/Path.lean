@@ -123,8 +123,7 @@ def transRefl (a : A) : trans (refl a) (refl a) ≡ refl a :=
 
 /-! ## Basic path algebra
 
-Every element of `x ≡ y ≡ z`-style equation below is first stated, then proved by `J` from the
-reflexive case. Helper: `trans` of paths of paths. -/
+The laws below are proved by `J` from the reflexive case. -/
 
 /-- Symmetry is involutive. -/
 def symInvol {a b : A} (p : a ≡ b) : sym (sym p) ≡ p :=

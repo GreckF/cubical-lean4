@@ -103,4 +103,20 @@ def isSetFiber {A : Type u} {B : Type v} (hA : isSet A) (hB : isSet B) (f : A â†
     isSet (fiber f y) :=
   isSetSigma hA (fun x => isPropToIsSet (hB (f x) y))
 
+/-- The type of equivalences between `n + 1`-types is an `n + 1`-type. -/
+def isOfHLevelSuccEquiv {A : Type u} {B : Type v} (n : Nat) (hB : isOfHLevelSucc n B) :
+    isOfHLevelSucc n (Equiv A B) :=
+  isOfHLevelSuccRetract n (fun e => (Sigma.mk e.toFun e.isEquivToFun : Sigma (fun (f : A â†’ B) => isEquiv f)))
+    (fun w => Equiv.mk w.fst w.snd) (fun e => refl e)
+    (isOfHLevelSuccSigma n (isOfHLevelSuccPi n (fun _ => hB))
+      (fun f => isPropToIsOfHLevelSucc (isPropIsEquiv f) n))
+
+/-- Equivalences into a proposition form a proposition. -/
+def isPropEquivProp {A : Type u} {B : Type v} (hB : isProp B) : isProp (Equiv A B) :=
+  isOfHLevelSuccEquiv 0 hB
+
+/-- Equivalences into a set form a set. -/
+def isSetEquiv {A : Type u} {B : Type v} (hB : isSet B) : isSet (Equiv A B) :=
+  isOfHLevelSuccEquiv 1 hB
+
 end Cubical
