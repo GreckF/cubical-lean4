@@ -1,0 +1,21 @@
+{
+  "name": "Cartesian Cubical Lean",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "remoteEnv": {
+    "LEAN_PATH": "${containerWorkspaceFolder}/cubical/build/lib",
+    "PATH": "${containerEnv:HOME}/.elan/bin:${containerEnv:PATH}"
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["leanprover.lean4"],
+      "settings": {
+        "files.exclude": { "**/stage0": true, "**/build": true }
+      }
+    },
+    "codespaces": {
+      "openFiles": ["playground/Hello.lean", "README.md"]
+    }
+  },
+  "hostRequirements": { "cpus": 2, "memory": "4gb" }
+}

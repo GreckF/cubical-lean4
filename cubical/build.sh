@@ -6,7 +6,7 @@
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 LEAN=${LEAN:-$ROOT/build/release/stage1/bin/lean}
-OUT=$ROOT/cubical/build/lib
+OUT=${CUBICAL_OUT:-$ROOT/cubical/build/lib}
 cd "$ROOT/cubical"
 MODULES=$(python3 -I "$ROOT/cubical/scripts/order.py" "$LEAN" "$OUT" "$@")
 for m in $MODULES; do
