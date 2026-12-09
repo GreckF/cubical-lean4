@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Sets up a Codespace / dev container for the cubical Lean: downloads the prebuilt `lean`
-# (no multi-hour build), registers it with elan as toolchain `cubical`, and builds the
-# cubical library. Rerunning it is harmless.
+# Sets up a local clone for the cubical Lean: downloads the prebuilt `lean` (no multi-hour
+# build), registers it with elan as toolchain `cubical`, and builds the cubical library.
+# Rerunning it is harmless.
 set -euo pipefail
 
 TAG=${CUBICAL_TOOLCHAIN_TAG:-cubical-v1}

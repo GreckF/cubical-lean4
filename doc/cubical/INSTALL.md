@@ -83,13 +83,13 @@ git clone https://github.com/GreckF/cubical-lean4.git cubical-lean
 cd cubical-lean
 ```
 
-**2. Run the setup script.** It is the same one Codespaces uses: it downloads the prebuilt toolchain
+**2. Run the setup script.** It downloads the prebuilt toolchain
 to `~/.cubical-lean`, installs [elan](https://github.com/leanprover/elan) if you don't have it,
 registers the toolchain with elan under the name `cubical`, makes `build/release/stage1` point to it,
 builds the library and checks `playground/Hello.lean`.
 
 ```bash
-bash .devcontainer/setup.sh
+bash cubical/setup.sh
 ```
 
 If everything worked, the last lines are `55` and `==> ready: open playground/Hello.lean`.
@@ -222,7 +222,7 @@ purpose and enjoy the boundary error.
 git pull
 ```
 
-Then update the toolchain (rerun `bash .devcontainer/setup.sh`, or `make -j$(nproc) -C build/release`
+Then update the toolchain (rerun `bash cubical/setup.sh`, or `make -j$(nproc) -C build/release`
 for a source build) and rebuild the library with `cubical/build.sh`. `.olean` files only work with
 the exact `lean` that produced them; `build.sh` notices a newer `lean` and rebuilds everything.
 
@@ -309,10 +309,10 @@ git clone https://github.com/GreckF/cubical-lean4.git cubical-lean
 cd cubical-lean
 ```
 
-**2. 运行安装脚本。** 它和 Codespaces 用的是同一个脚本，会做这些事：把预编译工具链下载到 `~/.cubical-lean`；如果你没有 [elan](https://github.com/leanprover/elan) 就装上；把工具链以 `cubical` 这个名字注册到 elan；让 `build/release/stage1` 指向它；编译标准库；最后检查一遍 `playground/Hello.lean`。
+**2. 运行安装脚本。** 它会做这些事：把预编译工具链下载到 `~/.cubical-lean`；如果你没有 [elan](https://github.com/leanprover/elan) 就装上；把工具链以 `cubical` 这个名字注册到 elan；让 `build/release/stage1` 指向它；编译标准库；最后检查一遍 `playground/Hello.lean`。
 
 ```bash
-bash .devcontainer/setup.sh
+bash cubical/setup.sh
 ```
 
 一切顺利的话，最后几行是 `55` 和 `==> ready: open playground/Hello.lean`。
@@ -433,7 +433,7 @@ LEAN_PATH=cubical/build/lib build/release/stage1/bin/lean playground/Hello.lean
 git pull
 ```
 
-然后更新工具链（重新运行 `bash .devcontainer/setup.sh`；如果是从源码编译的，就运行 `make -j$(nproc) -C build/release`），再用 `cubical/build.sh` 重新编译标准库。`.olean` 只能配合生成它的那个 `lean` 使用；`build.sh` 发现 `lean` 变新了会自动全部重编。
+然后更新工具链（重新运行 `bash cubical/setup.sh`；如果是从源码编译的，就运行 `make -j$(nproc) -C build/release`），再用 `cubical/build.sh` 重新编译标准库。`.olean` 只能配合生成它的那个 `lean` 使用；`build.sh` 发现 `lean` 变新了会自动全部重编。
 
 ### 常见问题
 

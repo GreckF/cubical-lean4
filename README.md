@@ -42,9 +42,14 @@ What you get:
 
 ### Try it in the browser
 
-Click the **Open in GitHub Codespaces** button above. The first start takes a few minutes: it
-downloads a prebuilt toolchain (no multi-hour compile), installs the Lean VS Code extension and
-builds the library. Then open `playground/Hello.lean` and play.
+Click the **Open in GitHub Codespaces** button above. You get a VS Code in the browser with just the
+`playground` folder open. Then:
+
+1. Install the **Lean 4** extension (`leanprover.lean4`) from the Extensions view, if it isn't there already.
+2. Open `Hello.lean`. When the extension offers to install elan (Lean's toolchain manager), accept.
+3. elan reads `lean-toolchain` and downloads the cubical toolchain, library included (about 80 MB,
+   once). If `Hello.lean` still shows nothing afterwards, run "Lean 4: Restart Server" from the
+   command palette.
 
 ### Install with elan
 
@@ -189,7 +194,11 @@ Goguen–McBride–McKinna (eliminating pattern matching). The library is modell
 
 ### 在浏览器里试试
 
-点上面的 **Open in GitHub Codespaces** 按钮。第一次启动要几分钟：它会下载预编译好的工具链（不用编几个小时）、装上 Lean 的 VS Code 插件、编译标准库。然后打开 `playground/Hello.lean` 就可以玩了。
+点上面的 **Open in GitHub Codespaces** 按钮，会得到一个浏览器里的 VS Code，里面只打开了 `playground` 文件夹。然后：
+
+1. 如果还没有 **Lean 4** 扩展（`leanprover.lean4`），在扩展视图里装上它。
+2. 打开 `Hello.lean`。扩展提示安装 elan（Lean 的工具链管理器）时，点同意。
+3. elan 会读取 `lean-toolchain`，下载立方工具链，标准库也在里面（约 80 MB，只下载一次）。下载完如果 `Hello.lean` 还没有输出，在命令面板里执行 “Lean 4: Restart Server”。
 
 ### 用 elan 安装
 

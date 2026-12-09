@@ -58,6 +58,9 @@ jobs:
 
       - name: Package
         run: |
+          # Bundle the runtime libraries so the toolchain runs on images without them
+          # (libleanshared.so looks in its own directory first).
+          for l in libuv.so.1 libgmp.so.10 libcrypto.so.3; do cp -L "/lib/x86_64-linux-gnu/$l" "$RUNNER_TEMP/tc/lib/lean/"; done
           mkdir -p "$RUNNER_TEMP/pkg"
           cp -r "$RUNNER_TEMP/tc" "$RUNNER_TEMP/pkg/cubical-lean"
           tar czf lean-cubical-linux.tar.gz -C "$RUNNER_TEMP/pkg" cubical-lean

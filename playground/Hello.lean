@@ -6,6 +6,15 @@ import Cubical
 
 Open this file in VS Code (or Codespaces) and put the cursor after each `#reduce` / `example`.
 Everything here is checked by the cubical kernel: no `Prop`, no axioms.
+
+First time here? Install the **Lean 4** extension (`leanprover.lean4`) from the Extensions view.
+When it offers to install elan (Lean's toolchain manager), accept. elan then reads `lean-toolchain`
+in this folder and downloads the cubical toolchain (about 80 MB, once). When that finishes, run
+"Lean 4: Restart Server" from the command palette if this file still shows no output.
+
+第一次来？在扩展视图里安装 **Lean 4** 扩展（`leanprover.lean4`）。它提示安装 elan（Lean 的工具链
+管理器）时点同意。elan 会读取这个文件夹里的 `lean-toolchain`，下载立方工具链（约 80 MB，只下载一次）。
+下载完如果这个文件还没有输出，在命令面板里执行 “Lean 4: Restart Server”。
 -/
 
 open Cubical
