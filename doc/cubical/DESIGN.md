@@ -449,7 +449,10 @@ Sect. 4.3 directly as a term:
    arguments must be unchanged. The result is marked with `mdata`, and `addPreDefinitions` checks
    (hook `Lean.Elab.cubicalCheckPreDefValue`) that a marked `match` is the whole body of its
    definition. Each argument is first tried with *primitive* recursion (straight to `T.rec`, as
-   above: canonical and cheapest); only if no argument works, with *course-of-values* recursion:
+   above: canonical and cheapest); only if no argument works, with *course-of-values* recursion, using the memo-table
+   construction of Giménez (*Codifying guarded definitions with recursive schemes*, TYPES 1994) and
+   Goguen–McBride–McKinna (*Eliminating dependent pattern matching*, 2006) — the construction that
+   Lean's `below`/`brecOn` also implements:
    the split on the recursive argument uses `T.rec` with motive
    `fun ixs y => Prod (Mot ixs y) (Below ixs y)` where `Mot` is the motive above and
    `Below ixs y : Type w'` is defined inline by `T.rec` into the universe (no `Prop`): for `c δ` it
