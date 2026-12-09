@@ -18,8 +18,16 @@ echo "==> downloading the cubical lean toolchain ($TAG)"
 tmp=$(mktemp -d)
 if [ -n "${CUBICAL_TOOLCHAIN_TARBALL:-}" ]; then
   cp "$CUBICAL_TOOLCHAIN_TARBALL" "$tmp/$ASSET"
-else
-  curl -fsSL "$URL" -o "$tmp/$ASSET"
+elif ! curl -fsSL "$URL" -o "$tmp/$ASSET"; then
+  echo "!! could not download $URL" >&2
+  echo "!! building the toolchain from source instead (this takes a few hours)" >&2
+  sudo apt-get update -qq && sudo apt-get install -y -qq cmake clang libgmp-dev libuv1-dev python3
+  (cd "$ROOT" && cmake --preset release && make -j"$(nproc)" -C build/release)
+  mkdir -p "$tmp/cubical-lean/bin" "$tmp/cubical-lean/lib/lean"
+  cp "$ROOT/build/release/stage1/bin/lean" "$tmp/cubical-lean/bin/"
+  cp "$ROOT"/build/release/stage1/lib/lean/lib{leanshared*,Init_shared}.so "$tmp/cubical-lean/lib/lean/"
+  tar czf "$tmp/$ASSET" -C "$tmp" cubical-lean
+  rm -r "$tmp/cubical-lean"
 fi
 mkdir -p "$DEST"
 tar xzf "$tmp/$ASSET" -C "$tmp"
