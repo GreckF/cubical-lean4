@@ -6,3 +6,6 @@ Authors: Claude
 prelude
 import Cubical.Prelude
 import Cubical.Glue
+import Cubical.Foundations
+import Cubical.Data
+import Cubical.HITs

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Builds the cubical library with the stage1 `lean` (override with `LEAN=...`).
 # Output (`.olean`s) goes to `cubical/build/lib`; put it on `LEAN_PATH` to use the library.
+# Modules are discovered under `Cubical/` and built in import order; up-to-date modules are skipped.
+# `build.sh Cubical/Foo/Bar` builds only that module and its dependencies.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 LEAN=${LEAN:-$ROOT/build/release/stage1/bin/lean}
 OUT=$ROOT/cubical/build/lib
 cd "$ROOT/cubical"
-# Modules in dependency order.
-MODULES="Cubical/Prelude Cubical/Glue Cubical"
+MODULES=$(python3 -I "$ROOT/cubical/scripts/order.py" "$LEAN" "$OUT" "$@")
 for m in $MODULES; do
   mkdir -p "$(dirname "$OUT/$m")"
   echo "building $m"
