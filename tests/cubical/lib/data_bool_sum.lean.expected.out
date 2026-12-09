@@ -1,0 +1,14 @@
+Bool.true
+Bool.false
+data_bool_sum.lean:17:53: error: Type mismatch
+  refl ?m.4
+has type
+  PathP (fun _ => ?m.3) ?m.4 ?m.4
+but is expected to have type
+  PathP (fun _ => Bool) (transport notPath Bool.true) Bool.true
+Bool.true
+Bool.false
+PathP.lam fun j => Nat.zero.succ.succ
+Bool.false
+Bool.true
+Bool.false

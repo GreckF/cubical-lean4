@@ -12,9 +12,9 @@ but is expected to have type
   Sub B (F.eq i i0) fun o => e.1 a
 in the application
   glue (fun x => a) (inS b)
-glue.lean:37:72: error: Type mismatch
+glue.lean:37:73: error: Type mismatch
   refl ?m.8
 has type
   PathP (fun _ => ?m.7) ?m.8 ?m.8
 but is expected to have type
-  PathP (fun _ => Bool) (transport (ua (notEquiv notIsEquiv)) Bool.true) Bool.true
+  PathP (fun _ => Bool) (transport (ua (notEquiv' notIsEquiv)) Bool.true) Bool.true

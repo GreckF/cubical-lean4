@@ -5,6 +5,7 @@ Authors: Claude
 -/
 prelude
 import Cubical.Data.Dec
+import Cubical.Foundations.Isomorphism
 
 /-!
 # Booleans
@@ -131,5 +132,18 @@ def discreteBool : Discrete Bool := Bool.decEq
 
 /-- `Bool` is a set (Hedberg). -/
 def isSetBool : isSet Bool := discreteToIsSet discreteBool
+
+/-- `not` is its own inverse. -/
+def notIso : Iso Bool Bool := Iso.mk Bool.not Bool.not Bool.notnot Bool.notnot
+
+/-- `not` as an equivalence `Bool ≃ Bool`. -/
+def notEquiv : Equiv Bool Bool := isoToEquiv notIso
+
+/-- The non-trivial path `Bool ≡ Bool`: transport along it is `not`. -/
+def notPath : Bool ≡ Bool := ua notEquiv
+
+/-- `notPath` is not reflexivity (transport along it moves `true`). -/
+def notPath_ne_refl (h : notPath ≡ refl Bool) : Empty :=
+  Bool.false_ne_true (fun i => transport (h i) Bool.true)
 
 end Cubical

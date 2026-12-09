@@ -29,16 +29,16 @@ example (i : I) (a : A) (b : B) : Glue B (φ := F.eq i i0) (fun _ => A) (fun _ =
 -- transport along `ua` of the negation of `Bool`
 variable (notIsEquiv : isEquiv Bool.not)
 
-def notEquiv : Equiv Bool Bool := Equiv.mk Bool.not notIsEquiv
+def notEquiv' : Equiv Bool Bool := Equiv.mk Bool.not notIsEquiv
 
-example : transport (ua (notEquiv notIsEquiv)) Bool.true ≡ Bool.false := refl _
-example : transport (ua (notEquiv notIsEquiv)) Bool.false ≡ Bool.true := refl _
+example : transport (ua (notEquiv' notIsEquiv)) Bool.true ≡ Bool.false := refl _
+example : transport (ua (notEquiv' notIsEquiv)) Bool.false ≡ Bool.true := refl _
 -- negative
-example : transport (ua (notEquiv notIsEquiv)) Bool.true ≡ Bool.true := refl _
+example : transport (ua (notEquiv' notIsEquiv)) Bool.true ≡ Bool.true := refl _
 example : transport (ua (idEquiv Bool)) Bool.true ≡ Bool.true := refl _
 
 -- composition in the universe: `trans (refl Bool) (ua not)` transports `true` to `false`
-example : transport (trans (refl Bool) (ua (notEquiv notIsEquiv))) Bool.true ≡ Bool.false := refl _
+example : transport (trans (refl Bool) (ua (notEquiv' notIsEquiv))) Bool.true ≡ Bool.false := refl _
 -- `trans (ua not) (ua not)` transports `true` to `true`
-example : transport (trans (ua (notEquiv notIsEquiv)) (ua (notEquiv notIsEquiv))) Bool.true ≡ Bool.true :=
+example : transport (trans (ua (notEquiv' notIsEquiv)) (ua (notEquiv' notIsEquiv))) Bool.true ≡ Bool.true :=
   refl _
