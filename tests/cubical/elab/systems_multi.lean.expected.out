@@ -1,0 +1,5 @@
+systems_multi.lean:21:25: error: the branches of the system for
+  F.eq i i0
+and
+  F.eq j i0
+do not agree on their intersection

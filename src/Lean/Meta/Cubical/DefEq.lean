@@ -230,7 +230,8 @@ private def isDefEqAmbient? (t s : Expr) : MetaM LBool := do
   if d.isTop then return .undef
   if d.isBot then return .true
   let restricted := d.map fun c => (restrictTo c t, restrictTo c s)
-  if restricted.all fun (t', s') => t' == t && s' == s then return .undef
+  -- A clause that changes neither side needs `t ≡ s` itself: that is the unrestricted comparison.
+  if restricted.any fun (t', s') => t' == t && s' == s then return .undef
   if let #[(t', s')] := restricted then
     return Bool.toLBool (← Meta.isExprDefEqAux t' s')
   let t ← instantiateMVars t
