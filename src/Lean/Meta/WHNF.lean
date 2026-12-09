@@ -236,6 +236,9 @@ private def cleanupNatOffsetMajor (e : Expr) : MetaM Expr := do
     return e
   else if k = 1 then
     return mkNatSucc e
+  else if (← getEnv).isCubical then
+    -- no `HAdd` in cubical mode
+    return mkNatSucc (← mkOffset e (k - 1))
   else
     return mkNatSucc (mkNatAdd e (toExpr (k - 1)))
 

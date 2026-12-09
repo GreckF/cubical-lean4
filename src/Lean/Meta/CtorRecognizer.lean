@@ -99,6 +99,7 @@ def constructorApp'? (e : Expr) : MetaM (Option (ConstructorVal × Array Expr)) 
     if k ≠ 0 then
       let .ctorInfo val ← getConstInfo ``Nat.succ | return none
       if k = 1 then return some (val, #[s])
+      else if (← getEnv).isCubical then return some (val, #[← mkOffset s (k-1)])
       else return some (val, #[mkNatAdd s (toExpr (k-1))])
   if let some r ← constructorApp? e then
     return some r
