@@ -5,5 +5,11 @@ Authors: Claude
 -/
 prelude
 import Cubical.Glue
+import Cubical.HITs.Interval
+import Cubical.HITs.S1.Base
+import Cubical.HITs.Susp
+import Cubical.HITs.Sn
+import Cubical.HITs.Torus
+import Cubical.HITs.Pushout
 
 /-! Aggregator for `Cubical.HITs.*`: import every module of this part of the library here. -/
