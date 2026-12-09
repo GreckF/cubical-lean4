@@ -450,22 +450,64 @@ Sect. 4.3 directly as a term:
    (hook `Lean.Elab.cubicalCheckPreDefValue`) that a marked `match` is the whole body of its
    definition. Only primitive recursion on one argument is supported (no `below`/course-of-values
    recursion, no mutual recursion, no well-founded recursion).
-5. Inductive families: **definitional** index unification instead of the path-based unifier of
-   [CAgda] Sect. 4.3.1. An index of the scrutinee must be a variable or a constructor pattern over
-   distinct variables (not occurring in the parameters). The motive computes by case analysis on
-   the index (`IxCase`, a `rec` into `Type w` of the index type): constructors whose indices conflict
-   get `PUnit` (their minor premise is `PUnit.unit`; no clause needed), and pattern variables are
-   bound to the subterms of the constructor's indices (injectivity and solution). Rationale: the
-   path-based unifier solves equations by transport, and Cartesian `coe` has no regularity, so
-   e.g. `Vec.head (cons a v)` would not reduce to `a`; with `IxCase` it does. Indices that are not
-   patterns (e.g. `Vec A (n + n)`) are rejected with an error (no path-based fallback yet).
+5. Inductive families: index unification is **definitional first, path-based for the rest**.
+   Each index of the scrutinee is viewed as a pattern: variables (distinct, not occurring in the
+   parameters) and constructor applications of index types without indices and path constructors
+   are analysed by the motive (`IxCase`, a `rec` into `Type w` of the index type): constructors
+   whose indices conflict get `PUnit` (their minor premise is `PUnit.unit`; no clause needed), and
+   pattern variables are bound to the subterms of the constructor's indices (injectivity and
+   solution, definitionally). Every other index subterm `t` (stuck terms such as `n + m`, repeated
+   variables, parameter variables, elements of inductive families or HITs, and indices that some
+   constructor's index cannot be matched against) becomes an *equation*: the motive is
+   `fun ixs' y' => IxCase(ixs', Π (e : t ≡ ixᵢ) … → Π gens → goal)` and the split applies it to
+   `refl t`. In each minor premise the equations are solved by the proof-relevant unifier of
+   [CAgda] Sect. 4.3.1 (`solveEqs`):
+   * *deletion*: `t ≡ u` with `t` and `u` definitionally equal is dropped;
+   * *solution*: `x ≡ u` / `t ≡ x` for a variable `x` (a field of the constructor or a variable of
+     the context) not occurring on the other side: the variables depending on `x` are
+     re-introduced with `x` replaced, the rest of the case is elaborated there (`x` is renamed to
+     its value for the right-hand sides), and the result is transported back by
+     `coe (fun i => Π deps(e i) → B(e i))` (this is `J` for a motive not depending on the path);
+     if the result uses neither `x` nor its dependents, no transport is inserted;
+   * *injectivity* and *conflict*: `c a⃗ ≡ c b⃗` / `c a⃗ ≡ d b⃗` use `T.noConfusion` (Sect. 7.8)
+     into the type of the case; the homogeneous field paths become new equations (paths over other
+     paths, for dependent fields, are dropped);
+   * equations that are stuck (e.g. `n + m ≡ succ k`) are dropped: both cases stay possible and
+     need clauses, whose right-hand sides cannot use the relation.
+   Rationale for doing as much as possible definitionally: transport has no computation rule on
+   reflexivity (Cartesian `coe` has no regularity), so a solution by transport does not compute to
+   the clause's right-hand side (`Vec.tail` on `Vec A (succ (n + m))` returns a `transpX` of the
+   tail), whereas `IxCase` solutions do. Structural recursion on a scrutinee whose indices need
+   equations is not supported (the inductive hypotheses would need proofs of the equations), nor
+   are index equations for path constructors (indexed HITs).
+   For HITs (as index types), disjointness and injectivity are unavailable: a constructor clash in
+   an equation is dropped, and if the case has no clause the "missing cases" error explains that
+   ruling it out needs the disjointness of the two constructors, which a HIT does not have.
 6. `T.casesOn` for HITs is derived from `T.rec` (`mkCasesOnHIT`) when no boundary mentions an
    inductive hypothesis (it is not expressible otherwise, e.g. for truncations); the clause compiler
-   does not need it. No path-based `noConfusion` is generated.
+   does not need it.
 7. Interval patterns are just variables; `i0`/`i1` patterns are not supported (use the
    boundary). Clauses on `I` (e.g. `f : I → A`) and results in `SSet` are not supported. Not
    supported either: `match (motive := …)`, `h : e` discriminants, `x@p` patterns, mutual and
    nested inductive types.
+8. `noConfusion` over paths (`src/Lean/Meta/Match/Cubical/NoConfusion.lean`, called by the
+   cubical inductive command for every type **without** path constructors; nothing is generated
+   for HITs, for which disjointness and injectivity fail in general, e.g. `merid a : north ≡ south`
+   in `Susp A`). Encode–decode:
+   * `T.noConfusionType.{w} (P : Type w) (x y : T ps ixs) : Type (max w lT)` by case analysis on
+     `x` and `y`: for `c a⃗`, `c b⃗` it is `((h₁ : a₁ ≡ b₁) → … → (hₙ : PathP (fun i => Bₙ (h₁ i) …)
+     aₙ bₙ) → P) → P` (paths over the earlier paths for dependent fields), for different
+     constructors `P`. If `lT ≠ 0` the final `P` is `PUnit.{lT} → P` (no cumulativity: the code
+     must land in `Type (max w lT)` for every `w`), so applications pass `PUnit.unit`;
+   * `T.noConfusion (h : x ≡ y) : T.noConfusionType P x y` is `coe` of the reflexive code
+     (`fun k => k refl…`) along `fun i => T.noConfusionType P x (h i)` — the encode map; for
+     different constructors it is an eliminator into any `P` (disjointness: `P := Empty`);
+   * `T.c.inj (h : c a⃗ ≡ c b⃗)`: the field paths as nested `Sigma`s (one path for one field); the
+     fields of `b⃗` determined by the indices of `c a⃗` (e.g. the length in `Vec.cons`) are shared.
+   Like `J`, these compute on reflexivity only up to a path (no regularity).
+   A sound restricted disjointness for HITs (e.g. between point constructors of a HIT whose path
+   constructors' boundaries never relate them, proved by a map into `Bool`) is possible but not
+   implemented.
 
 ## 8. Engineering protocol
 

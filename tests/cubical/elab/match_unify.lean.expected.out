@@ -1,0 +1,19 @@
+Bool.false
+def Vec.head.{u} : {A : Type u} → {n m : Nat} → Vec A (n.add m).succ → A :=
+fun {A} {n m} x => rec PUnit.unit (fun {n_1} a v v_ih e => a) x (PathP.lam fun _ => n.add m)
+fun a v => a
+fun r s p v =>
+  coe (fun i => A) r s
+    (rec PUnit.unit (fun {n} a v v_ih e => a) v
+      (PathP.lam fun j =>
+        Cubical.hcom s r (fun i o => coe (fun i => Nat) i r (sys (fun o => p s) (fun o => p i) o))
+          (inS (coe (fun i => Nat) s r (p s)))))
+transpX (fun i => 1) i0 i1 (transpX (fun i => 1) i1 i0 (cons Bool.false nil))
+Nat.zero
+fun {A B} f y =>
+  PathP.lam fun j =>
+    hcom i0 i1 (fun i o => coe (fun i => B) i i1 (sys (fun o => f y) (fun o => f y) o))
+      (inS (coe (fun i => B) i0 i1 (f y)))
+match_unify.lean:92:62: error: missing cases:
+  x
+note: the case `OverSusp.atNorth` is not impossible: ruling it out needs the disjointness of `Susp.south` and `Susp.north`, but `Susp` is a higher inductive type: its constructors may be identified by paths, and it has no `noConfusion`

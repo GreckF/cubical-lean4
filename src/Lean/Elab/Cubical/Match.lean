@@ -8,6 +8,7 @@ module
 prelude
 public import Lean.Elab.Match
 public import Lean.Meta.Match.Cubical.Basic
+public import Lean.Meta.Match.Cubical.NoConfusion
 import Lean.Meta.Cubical.DefEq
 import Lean.Meta.DecLevel
 import Lean.Meta.Transform
@@ -24,12 +25,13 @@ tree in the style of [CAgda] Sect. 4.3, and every split is a `T.rec` application
 
 * the motive of a split on `y : T ps ixs` abstracts `y`, its indices and every variable whose
   type depends on them (generalisation), so the minor premises see the refined context;
-* indices are unified *definitionally*: an index must be a variable or a constructor pattern
-  over distinct variables, and the motive computes by case analysis on the index (`IxCase`),
-  yielding `PUnit` for constructors whose indices conflict (no clause needed) and binding the
-  pattern variables to the subterms of the constructor's indices (injectivity, solution). No
-  transport is involved, so functions compute on constructors (Cartesian `coe` has no
-  regularity);
+* indices are unified *definitionally* where possible: for variables and constructor patterns the
+  motive computes by case analysis on the index (`IxCase`), yielding `PUnit` for constructors whose
+  indices conflict (no clause needed) and binding the pattern variables to the subterms of the
+  constructor's indices. No transport is involved, so functions compute on constructors
+  (Cartesian `coe` has no regularity). The other index subterms give path equations in the motive,
+  solved in each case by `solveEqs` (deletion, solution by transport, injectivity and conflict by
+  `noConfusion`);
 * a path constructor's minor premise is `fun δ ihs dims => inS rhs`; the boundary is checked
   before the term is built, giving an error that names the clause and the face;
 * `T.hcom` and `T.transpX` need no clauses: the recursor's computation rules give them;
@@ -98,6 +100,8 @@ structure Problem where
   dead : Array FVarId := #[]
   rec? : Option RecInfo := none
   bnd? : Option Bnd := none
+  /-- Explanations for the missing cases error. -/
+  notes : Array MessageData := #[]
 
 structure Ctx where
   clauses : Array MatchClause
@@ -429,15 +433,115 @@ partial def introFresh (type : Expr) (n : Nat) (k : Array Expr → Expr → M α
   withLocalDecl (← mkFreshUserName nm) bi d.headBeta fun x =>
     introFresh (b.instantiate1 x) (n - 1) k (acc.push x)
 
-partial def introGens (toGen : Array Expr) (σ : Array (Expr × Expr)) (k : Array Expr → M α)
+/-- Applies the substitutions `ρ` (solutions of index equations) in order. -/
+def applyRho (ρ : Array (Expr × Expr)) (e : Expr) : Expr :=
+  ρ.foldl (fun e (a, b) => e.replaceFVar a b) e
+
+partial def introGens (toGen : Array Expr) (σ ρ : Array (Expr × Expr)) (k : Array Expr → M α)
     (i : Nat := 0) (acc : Array Expr := #[]) : M α := do
   if h : i < toGen.size then
     let d ← toGen[i].fvarId!.getDecl
     let σ' := σ ++ (toGen.extract 0 i).zip acc
-    let ty := (← instantiateMVars d.type).replaceFVars (σ'.map (·.1)) (σ'.map (·.2))
-    withLocalDecl d.userName .default ty fun g => introGens toGen σ k (i + 1) (acc.push g)
+    let ty := applyRho ρ ((← instantiateMVars d.type).replaceFVars (σ'.map (·.1)) (σ'.map (·.2)))
+    withLocalDecl d.userName .default ty fun g => introGens toGen σ ρ k (i + 1) (acc.push g)
   else
     k acc
+
+/-- Re-introduces `deps` (the variables depending on a solved variable) with the types under `ρ`. -/
+partial def introDeps (deps : Array Expr) (ρ : Array (Expr × Expr)) (k : Array Expr → M α)
+    (i : Nat := 0) (acc : Array Expr := #[]) : M α := do
+  if h : i < deps.size then
+    let d ← deps[i].fvarId!.getDecl
+    let ty := applyRho (ρ ++ (deps.extract 0 i).zip acc) (← instantiateMVars d.type)
+    withLocalDecl d.userName d.binderInfo ty fun x => introDeps deps ρ k (i + 1) (acc.push x)
+  else
+    k acc
+
+/-- `PathP (fun _ => A) a b` where `b : A`. -/
+def mkPathTy (a b : Expr) : MetaM Expr := do
+  let A ← inferType b
+  return mkPathP (← typeLevel A) (.lam `_ mkI A .default) a b
+
+/-- `PathP.lam (fun _ => a)`. -/
+def mkReflPath (a : Expr) : MetaM Expr := do
+  let A ← inferType a
+  return mkPathPLam (← typeLevel A) (.lam `_ mkI A .default) (.lam `_ mkI a .default)
+
+/-- `PathP.app e r` for `e` of a path type. -/
+def mkPathAppOf (e r : Expr) : MetaM Expr := do
+  let T ← whnf (← inferType e)
+  unless T.isAppOfArity PathPName 3 do throwError "path type expected{indentExpr T}"
+  let .const _ us := T.getAppFn | unreachable!
+  return mkPathPApp (us.headD Level.zero) (T.getArg! 0) (T.getArg! 1) (T.getArg! 2) e r
+
+/--
+The variables declared after `x` whose types depend on `x` (transitively), ignoring `dead` ones;
+`none` if one of them cannot be abstracted in a transport (a `let` or a non-fibrant type).
+-/
+def dependentsOf (x : Expr) (dead : Array FVarId) : MetaM (Option (Array Expr)) := do
+  let lctx ← getLCtx
+  let some xd := lctx.find? x.fvarId! | return none
+  let mut set : FVarIdSet := ({} : FVarIdSet).insert x.fvarId!
+  let mut deps := #[]
+  for d in lctx do
+    if d.index ≤ xd.index || d.isAuxDecl || d.isImplementationDetail || dead.contains d.fvarId then
+      continue
+    let ty ← instantiateMVars d.type
+    let mentions ← if ty.hasAnyFVar set.contains then pure true
+      else if d.isLet then pure ((← instantiateMVars d.value).hasAnyFVar set.contains)
+      else pure false
+    if mentions then
+      if d.isLet then return none
+      let ok ← try discard <| typeLevel ty; pure true catch _ => pure false
+      unless ok do return none
+      deps := deps.push d.toExpr
+      set := set.insert d.fvarId
+  return some deps
+
+/-- Applies `v` to `PUnit.unit` if its type is `PUnit → _` (the lifted `noConfusionType`). -/
+def applyUnitIfLifted (v : Expr) : MetaM Expr := do
+  let T ← whnfD (← inferType v)
+  if let .forallE _ d _ _ := T then
+    if let .const ``PUnit [l] := d then
+      return mkApp v (mkConst ``PUnit.unit [l])
+  return v
+
+/-- Two constructor applications that differ (recursively, through injective constructors). -/
+partial def ctorClash? (a b : Expr) : MetaM (Option (Name × Name × Name)) := do
+  let some (ca, fa) ← asCtorApp? a | return none
+  let some (cb, fb) ← asCtorApp? b | return none
+  if ca.name != cb.name then return some (ca.induct, ca.name, cb.name)
+  unless hasNoConfusionCubical (← getEnv) ca.induct do return none
+  for (x, y) in fa.zip fb do
+    if let some r ← ctorClash? x y then return some r
+  return none
+
+def hitClashMsg (ind c₁ c₂ : Name) : MessageData :=
+  m!"ruling it out needs the disjointness of `{c₁}` and `{c₂}`, but `{ind}` is a higher inductive \
+    type: its constructors may be identified by paths, and it has no `noConfusion`"
+
+/-- State of the unifier for the index equations of a case. -/
+structure SolveState where
+  /-- Solutions (and the re-introduced dependent variables), applied in order. -/
+  ρ : Array (Expr × Expr) := #[]
+  /-- Solved variables, replaced dependent variables and used equations. -/
+  dead : Array FVarId := #[]
+  renames : Array (Name × Expr) := #[]
+  notes : Array MessageData := #[]
+
+structure EqCtx where
+  /-- The type of the case (after the equations) under a substitution. -/
+  bodyTy : Array (Expr × Expr) → Expr
+  /-- Builds the case once the equations are solved. -/
+  cont : SolveState → M Expr
+  /-- Variables replaced by the split. -/
+  dead : Array FVarId
+
+inductive ConflictRes where
+  | yes
+  | no
+  /-- A constructor could only be ruled out by disjointness in a higher inductive type. -/
+  | hit (msg : MessageData)
 
 /-- Variables to generalise when splitting `y` with index pattern variables `patVars`. -/
 def computeToGen (P : Problem) (y : Expr) (patVars : Array Expr) (psFVars : FVarIdSet) (isRec : Bool) :
@@ -549,10 +653,14 @@ partial def compile (P : Problem) : M Expr := do
     | .stuck y => return ← split P y false
     | .done bs => return ← leaf P cl bs
   -- no clause: eliminate an empty type
+  let mut notes := P.notes
   for y in P.lhsFVars do
-    if ← allCtorsConflict y then
-      return ← split P y false
-  throwError "missing cases:{indentD P.lhsMsg}"
+    match ← allCtorsConflict y with
+    | .yes => return ← split P y false
+    | .hit msg => notes := notes.push msg
+    | .no => pure ()
+  let notesMsg := notes.foldl (fun m n => m ++ m!"\nnote: {n}") MessageData.nil
+  throwError "missing cases:{indentD P.lhsMsg}{notesMsg}"
 
 partial def leaf (P : Problem) (cl : MatchClause) (bs : Array (Syntax × Expr)) : M Expr := do
   (← read).used.modify (·.push cl.idx)
@@ -572,24 +680,63 @@ partial def leaf (P : Problem) (cl : MatchClause) (bs : Array (Syntax × Expr)) 
           does not agree with the case for{indentExpr at_}\non the face {faceMsg c}") b.φ b.u e
     mkPathLams b.dims e
 
-partial def allCtorsConflict (y : Expr) : M Bool := do
+/-- The indices of the constructor `c` (with parameters `ps`), in its own telescope. -/
+partial def withCtorIndices (indVal : InductiveVal) (us : List Level) (ps : Array Expr) (c : Name)
+    (k : Array Expr → MetaM α) : MetaM α := do
+  let ty ← instantiateForall ((← getConstInfoCtor c).type.instantiateLevelParams indVal.levelParams us) ps
+  forallTelescope ty fun _ t => do
+    let t ← whnf t
+    k (t.getAppArgs.extract indVal.numParams t.getAppNumArgs)
+
+/--
+The index patterns of the scrutinee `y : T ps ixs`: constructor patterns over distinct variables, and
+`term`s for the rest (including indices that a constructor's indices cannot be matched against).
+-/
+partial def indexPats (y : Expr) (indVal : InductiveVal) (us : List Level) (ps ixs : Array Expr) :
+    MetaM (Array IxPat) := do
+  let psFVars ← fvarClosure (mkAppN (mkConst indVal.name us) ps)
+  let mut ixPats := #[]
+  let mut seen := #[]
+  for ix in ixs do
+    let (p, seen') := (← toIxPat (isPatVar y psFVars) ix).linearize seen
+    ixPats := ixPats.push p
+    seen := seen'
+  for c in indVal.ctors do
+    let stuck ← withCtorIndices indVal us ps c fun cIxs => do
+      let mut stuck := #[]
+      for h : k in [0:ixPats.size] do
+        if let .stuck .. ← unifyIx ixPats[k] cIxs[k]! then stuck := stuck.push k
+      return stuck
+    for k in stuck do ixPats := ixPats.set! k (.term ixs[k]!)
+  return ixPats
+
+partial def allCtorsConflict (y : Expr) : M ConflictRes := do
   let yType ← whnf (← inferType y)
-  let .const indName us := yType.getAppFn | return false
-  let some (.inductInfo indVal) := (← getEnv).find? indName | return false
+  let .const indName us := yType.getAppFn | return .no
+  let some (.inductInfo indVal) := (← getEnv).find? indName | return .no
   let args := yType.getAppArgs
   let ps := args.extract 0 indVal.numParams
   let ixs := args.extract indVal.numParams args.size
-  let psFVars ← fvarClosure (mkAppN (mkConst indName us) ps)
-  let mut ixPats := #[]
-  for ix in ixs do
-    let some p ← toIxPat (isPatVar y psFVars) ix | return false
-    ixPats := ixPats.push p
+  let ixPats ← indexPats y indVal us ps ixs
+  let mut hit? := none
   for c in indVal.ctors do
-    let r ← forallTelescope (← instantiateForall ((← getConstInfoCtor c).type.instantiateLevelParams
-        indVal.levelParams us) ps) fun _ t => do
-      unifyIxs ixPats (t.getAppArgs.extract indVal.numParams t.getAppNumArgs)
-    unless r matches .conflict do return false
-  return true
+    let r ← withCtorIndices indVal us ps c fun cIxs => do
+      match ← unifyIxs ixPats cIxs with
+      | .conflict => return ConflictRes.yes
+      | .stuck .. => return .no
+      | .ok bs eqs =>
+        for (t, s) in eqs do
+          let t := t.replaceFVars (bs.map (·.1)) (bs.map (·.2))
+          if let some (ind, c₁, c₂) ← ctorClash? t s then
+            if hasNoConfusionCubical (← getEnv) ind then return .yes
+            return .hit m!"the case `{c}` is not impossible: {hitClashMsg ind c₁ c₂}"
+        return .no
+    match r with
+    | .yes => pure ()
+    | .no => return .no
+    | .hit m => if hit?.isNone then hit? := some m
+  if let some m := hit? then return .hit m
+  return .yes
 
 partial def isPatVar (y : Expr) (psFVars : FVarIdSet) (x : Expr) : MetaM Bool := do
   let d ← x.fvarId!.getDecl
@@ -610,31 +757,34 @@ partial def split (P : Problem) (y : Expr) (isRec : Bool) : M Expr := do
   let ps := args.extract 0 np
   let ixs := args.extract np args.size
   let psFVars ← fvarClosure (mkAppN (mkConst indName us) ps)
-  let mut ixPats := #[]
-  for ix in ixs do
-    let some p ← toIxPat (isPatVar y psFVars) ix
-      | throwError "pattern matching on{indentExpr y}\nof type{indentExpr yType}\nthe index{indentExpr ix}\n\
-          is not a variable or a constructor pattern over distinct variables; unifying it is not supported"
-    ixPats := ixPats.push p
+  let ixPats ← indexPats y indVal us ps ixs
   let patVars := ixPats.flatMap (·.vars)
-  for h : i in [0:patVars.size] do
-    if (patVars.extract (i + 1) patVars.size).contains patVars[i] then
-      throwError "pattern matching on{indentExpr y}\nof type{indentExpr yType}\nthe variable{indentExpr patVars[i]}\n\
-        occurs more than once in the indices; unifying them is not supported"
+  let terms := ixPats.flatMap (·.terms)
+  if isRec && !terms.isEmpty then
+    throwRecErr m!"structural recursion on{indentExpr y}\nof type{indentExpr yType}\nis not supported: \
+      its indices are not constructor patterns over distinct variables (they need equations)"
   let toGen ← computeToGen P y patVars psFVars isRec
   let body0 ← mkForallFVars toGen P.goal
-  let w ← motiveLevel P.goal body0
+  let mut w0 ← motiveLevel P.goal body0
+  -- the equations of the `term` index patterns are in the motive
+  for t in terms do
+    w0 := mkLevelMax w0 (← typeLevel (← inferType t))
+  let w := w0.normalize
   -- motive
   let indTy ← instantiateForall (indVal.type.instantiateLevelParams indVal.levelParams us) ps
   let motive ← forallBoundedTelescope indTy indVal.numIndices fun ixs' _ => do
     withLocalDeclD `x (mkAppN (mkConst indName us) (ps ++ ixs')) fun y' => do
-      let rec go (k : Nat) (acc : Array (Expr × Expr)) : MetaM Expr := do
+      let rec go (k : Nat) (acc eqs : Array (Expr × Expr)) : MetaM Expr := do
         if h : k < ixPats.size then
-          mkIxCase w ixs'[k]! ixPats[k] fun b => go (k + 1) (acc ++ b)
+          mkIxCase w ixs'[k]! ixPats[k] fun b e => go (k + 1) (acc ++ b) (eqs ++ e)
         else
           let σ := acc.push (y, y')
-          return body0.replaceFVars (σ.map (·.1)) (σ.map (·.2))
-      mkLambdaFVars (ixs'.push y') (← go 0 #[])
+          let app (e : Expr) := e.replaceFVars (σ.map (·.1)) (σ.map (·.2))
+          let mut body := app body0
+          for (t, ix) in eqs.reverse do
+            body := mkForall `e .default (← mkPathTy (app t) ix) body
+          return body
+      mkLambdaFVars (ixs'.push y') (← go 0 #[] #[])
   -- recursion
   let mut genPos := #[]
   let mut ixPos := #[]
@@ -673,34 +823,39 @@ partial def split (P : Problem) (y : Expr) (isRec : Bool) : M Expr := do
         throwError "pattern matching on{indentExpr y}\nof type{indentExpr yType}\ncannot decide whether \
           the index{indentExpr t}\nof constructor `{s.ctor}` matches the index of the scrutinee"
       | .conflict => finish (mkConst ``PUnit.unit [w])
-      | .ok bindings =>
+      | .ok bindings eqs0 =>
         let σ0 := bindings.push (y, cApp)
-        let body' (pathMode : Bool) : M Expr := introGens toGen σ0 fun gens => do
+        let body' (pathMode : Bool) (st : SolveState := {}) : M Expr := introGens toGen σ0 st.ρ fun gens => do
           let σ := σ0 ++ toGen.zip gens
           let ks := σ.map (·.1)
           let vs := σ.map (·.2)
-          let app (e : Expr) := e.replaceFVars ks vs
+          let app (e : Expr) := applyRho st.ρ (e.replaceFVars ks vs)
           let mut pos := P.pos
           if let some py := P.posOf? y then
             for h : j in [0:ctorFields.size] do
               pos := pos.push (ctorFields[j].fvarId!, py.push (s.ctor, j))
           for (g, g') in toGen.zip gens do
             if let some pg := P.posOf? g then pos := pos.push (g'.fvarId!, pg)
+          for (a, b) in st.ρ do
+            if b.isFVar then
+              if let some pa := (pos.find? (·.1 == a.fvarId!)).map (·.2) then
+                pos := pos.push (b.fvarId!, pa)
           let mut renames := P.renames.map fun (n, e) => (n, app e)
           for x in #[y] ++ patVars do
             let n := (← x.fvarId!.getDecl).userName
             unless n.hasMacroScopes do renames := renames.push (n, app x)
+          renames := renames ++ st.renames.map fun (n, e) => (n, app e)
           let rec' := P.rec?.map fun r =>
             if isRec then
               { r with done := true, genPos, ixPos,
-                       ihs := s.ihFields.zip ihs |>.map fun (j, ih) => (δ[j]!, ih) }
+                       ihs := s.ihFields.zip ihs |>.map fun (j, ih) => (app δ[j]!, app ih) }
             else
               { r with ihs := r.ihs.map fun (a, b) => (app a, app b) }
           let P' : Problem := {
             lhs := P.lhs.map app, goal := app P.goal, pos, renames,
             subst := P.subst.map fun (a, v) => (a, app v)
-            dead := P.dead ++ (#[y] ++ patVars ++ toGen).map (·.fvarId!)
-            rec? := rec', bnd? := P.bnd?.map (·.map app) }
+            dead := P.dead ++ (#[y] ++ patVars ++ toGen).map (·.fvarId!) ++ st.dead
+            rec? := rec', bnd? := P.bnd?.map (·.map app), notes := P.notes ++ st.notes }
           if pathMode then
             -- the boundary of the minor premise, at the generalised variables
             let u := body.getArg! 2
@@ -747,6 +902,27 @@ partial def split (P : Problem) (y : Expr) (isRec : Bool) : M Expr := do
                 if let .error ref msg := ex then throw (.error ref (untagBoundary msg))
               throw ex
           return v
+        if !eqs0.isEmpty then
+          if s.isPath then
+            throwError "pattern matching on{indentExpr y}\nof type{indentExpr yType}\nindex equations \
+              for the path constructor `{s.ctor}` are not supported"
+          -- index equations: solved by the unifier (`solveEqs`)
+          let bks := bindings.map (·.1)
+          let bvs := bindings.map (·.2)
+          let eqs := eqs0.map fun (t, u) => (t.replaceFVars bks bvs, u)
+          let base := body0.replaceFVars (σ0.map (·.1)) (σ0.map (·.2))
+          let E : EqCtx := {
+            bodyTy := fun ρ => applyRho ρ base
+            cont := fun st => body' false st
+            dead := P.dead ++ (#[y] ++ patVars ++ toGen).map (·.fvarId!) }
+          let rec withEqs (i : Nat) (es : Array Expr) : M Expr := do
+            if h : i < eqs.size then
+              let (t, u) := eqs[i]
+              withLocalDeclD (← mkFreshUserName `e) (← mkPathTy t u) fun e => withEqs (i + 1) (es.push e)
+            else
+              let v ← solveEqs E ((eqs.zip es).toList.map fun ((t, u), e) => (t, u, e)) {}
+              mkLambdaFVars es v
+          return ← finish (← withEqs 0 #[])
         if s.isPath && P.bnd?.isNone then
           let st ← (saveState : TermElabM _)
           let used ← (← read).used.get
@@ -765,7 +941,91 @@ partial def split (P : Problem) (y : Expr) (isRec : Bool) : M Expr := do
           finish (← body' false)
     minors := minors.push minor
     recType := b.instantiate1 minor
-  return mkAppN (mkConst recVal.name recLevels) (ps ++ #[motive] ++ minors ++ ixs ++ #[y] ++ toGen)
+  let refls ← terms.mapM fun t => (mkReflPath t : MetaM Expr)
+  return mkAppN (mkConst recVal.name recLevels) (ps ++ #[motive] ++ minors ++ ixs ++ #[y] ++ refls ++ toGen)
+
+/--
+The unifier for the index equations `t ≡ u` (proofs `e`) of a case, in the style of [CAgda]
+Sect. 4.3.1 / proof-relevant unification: deletion (`t` and `u` definitionally equal), solution
+(a variable is replaced, the case is transported along the path), injectivity and conflict (by
+`noConfusion`). Equations that cannot be solved are dropped (they stay unused hypotheses).
+Returns a term of type `E.bodyTy st.ρ`.
+-/
+partial def solveEqs (E : EqCtx) (eqs : List (Expr × Expr × Expr)) (st : SolveState) : M Expr := do
+  match eqs with
+  | [] => E.cont st
+  | (t0, u0, e) :: rest =>
+    let st1 := { st with dead := st.dead.push e.fvarId! }
+    let t ← instantiateMVars t0
+    let u ← instantiateMVars u0
+    if ← withNewMCtxDepth (isDefEq t u) then
+      return ← solveEqs E rest st1
+    let dead := E.dead ++ st1.dead
+    -- solution
+    for (x, val, fromStart) in [(u, t, true), (t, u, false)] do
+      let x ← whnfR x
+      unless x.isFVar do continue
+      let xd ← x.fvarId!.getDecl
+      if xd.isLet || xd.isAuxDecl || dead.contains x.fvarId! then continue
+      if val.containsFVar x.fvarId! then continue
+      let some deps ← dependentsOf x dead | continue
+      if deps.any (val.containsFVar ·.fvarId!) then continue
+      return ← solveVar E rest st1 e x val fromStart deps
+    -- constructors
+    let some (ct, ft) ← asCtorApp? t | return ← solveEqs E rest st1
+    let some (cu, fu) ← asCtorApp? u | return ← solveEqs E rest st1
+    unless hasNoConfusionCubical (← getEnv) ct.induct do
+      if ct.name != cu.name then
+        return ← solveEqs E rest { st1 with notes := st1.notes.push (hitClashMsg ct.induct ct.name cu.name) }
+      return ← solveEqs E rest st1
+    let Pty := E.bodyTy st.ρ
+    let lP ← typeLevel Pty
+    let tType ← whnf (← inferType t0)
+    let .const _ us := tType.getAppFn | return ← solveEqs E rest st1
+    let indVal ← getConstInfoInduct ct.induct
+    let ps := tType.getAppArgs.extract 0 indVal.numParams
+    let ixs := tType.getAppArgs.extract indVal.numParams tType.getAppNumArgs
+    let nc := mkAppN (mkConst (mkNoConfusionNameCubical ct.induct) (lP :: us)) (ps ++ #[Pty] ++ ixs ++ #[t0, u0, e])
+    if ct.name != cu.name then
+      -- conflict
+      return ← applyUnitIfLifted nc
+    -- injectivity
+    let cty ← instantiateForall (ct.type.instantiateLevelParams ct.levelParams us) ps
+    withFieldPaths cty ft fu fun hs infos => do
+      let mut newEqs := #[]
+      let mut st2 := st1
+      for (h, fp) in hs.zip infos do
+        if fp.homogeneous then newEqs := newEqs.push (fp.lhs, fp.rhs, h)
+        else st2 := { st2 with dead := st2.dead.push h.fvarId! }
+      let d ← solveEqs E (newEqs.toList ++ rest) st2
+      applyUnitIfLifted (mkApp nc (← mkLambdaFVars hs d))
+
+/--
+Solution `x := val` of the equation `e` (`e : val ≡ x` if `fromStart`, else `e : x ≡ val`): the
+variables `deps` depending on `x` are re-introduced, and unless the result uses neither them nor
+`x`, it is transported along `e`.
+-/
+partial def solveVar (E : EqCtx) (rest : List (Expr × Expr × Expr)) (st : SolveState) (e x val : Expr)
+    (fromStart : Bool) (deps : Array Expr) : M Expr := do
+  let B := E.bodyTy st.ρ
+  let R ← mkForallFVars deps B
+  let lR ← typeLevel R
+  let xd ← x.fvarId!.getDecl
+  introDeps deps #[(x, val)] fun deps' => do
+    let ρ1 := #[(x, val)] ++ deps.zip deps'
+    let rest' := rest.map fun (a, b, h) => (applyRho ρ1 a, applyRho ρ1 b, applyRho ρ1 h)
+    let renames := if xd.userName.hasMacroScopes then st.renames else st.renames.push (xd.userName, val)
+    let st' := { st with ρ := st.ρ ++ ρ1, dead := st.dead ++ #[x.fvarId!] ++ deps.map (·.fvarId!), renames }
+    let d ← instantiateMVars (← solveEqs E rest' st')
+    let unused := !deps'.any (d.containsFVar ·.fvarId!) && !d.containsFVar x.fvarId!
+    if unused && !B.containsFVar x.fvarId! && !deps.any (B.containsFVar ·.fvarId!) then
+      -- no transport needed: the function computes on constructors
+      return d
+    let dLam ← mkLambdaFVars deps' d
+    let line ← withLocalDeclD `i mkI fun i => do
+      mkLambdaFVars #[i] (R.replaceFVar x (← mkPathAppOf e i))
+    let (r, s) := if fromStart then (mkI0, mkI1) else (mkI1, mkI0)
+    return mkAppN (mkApp4 (mkConst coeName [lR]) line r s dLam) deps
 
 end
 

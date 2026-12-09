@@ -19,9 +19,10 @@ Helpers for compiling pattern matching to recursors in cubical mode (`doc/cubica
 Sect. 7):
 
 * the *shape* of the minor premises of a recursor (fields, inductive hypotheses, dimensions);
-* *index patterns*: the indices of a scrutinee's type, as constructor patterns over variables, and
-  the type-level case analysis `IxCase` on them used in motives (definitional unification of
-  indices: injectivity and conflict are computed by the motive);
+* *index patterns*: the indices of a scrutinee's type, as constructor patterns over variables and
+  other terms, and the type-level case analysis `IxCase` on them used in motives (definitional
+  unification of indices: injectivity and conflict are computed by the motive; the other terms are
+  related to the constructor's indices by paths);
 * `T.casesOn` for higher inductive types, derived from `T.rec`.
 -/
 
@@ -88,15 +89,40 @@ def getMinorShapes (indName : Name) : MetaM (Array MinorShape) := do
 
 /-! ## Index patterns -/
 
-/-- An index of a scrutinee's type, viewed as a constructor pattern over distinct variables. -/
+/--
+An index of a scrutinee's type, viewed as a constructor pattern over variables. `term t` is a
+subterm that is neither a pattern variable nor a constructor application (of a type whose
+constructors the motive can analyse): it is related to the constructor's index by an equation (a
+path) instead.
+-/
 inductive IxPat where
   | var (x : Expr)
   | ctor (name : Name) (fields : Array IxPat)
+  | term (t : Expr)
   deriving Inhabited
 
 partial def IxPat.vars : IxPat → Array Expr
   | .var x => #[x]
   | .ctor _ fs => fs.foldl (fun acc f => acc ++ f.vars) #[]
+  | .term _ => #[]
+
+partial def IxPat.terms : IxPat → Array Expr
+  | .var _ => #[]
+  | .ctor _ fs => fs.foldl (fun acc f => acc ++ f.terms) #[]
+  | .term t => #[t]
+
+/-- Turns the repeated occurrences of variables into `term`s (non-linear patterns). -/
+partial def IxPat.linearize (seen : Array Expr) : IxPat → IxPat × Array Expr
+  | .var x => if seen.contains x then (.term x, seen) else (.var x, seen.push x)
+  | .ctor c fs => Id.run do
+    let mut seen := seen
+    let mut fs' := #[]
+    for f in fs do
+      let (f', s') := f.linearize seen
+      fs' := fs'.push f'
+      seen := s'
+    return (.ctor c fs', seen)
+  | .term t => (.term t, seen)
 
 /-- `e` as a constructor application; natural number literals become `Nat.zero`/`Nat.succ`. -/
 def asCtorApp? (e : Expr) : MetaM (Option (ConstructorVal × Array Expr)) := do
@@ -113,69 +139,76 @@ def asCtorApp? (e : Expr) : MetaM (Option (ConstructorVal × Array Expr)) := do
   return some (ctorVal, args[ctorVal.numParams...*].toArray)
 
 /--
-Views an index as a pattern. `isVar x` decides which free variables may become pattern variables.
-Returns `none` if the index is neither such a variable nor a constructor application.
+Whether the motive can analyse indices of the inductive type `indName` by cases (`IxCase`): no
+indices and no path constructors.
 -/
-partial def toIxPat (isVar : Expr → MetaM Bool) (e : Expr) : MetaM (Option IxPat) := do
+def isIxCaseType (indName : Name) : MetaM Bool := do
+  let indVal ← getConstInfoInduct indName
+  unless indVal.numIndices == 0 do return false
+  return !indVal.ctors.any (isPathCtor (← getEnv))
+
+/--
+Views an index as a pattern. `isVar x` decides which free variables may become pattern variables;
+other subterms become `term`s.
+-/
+partial def toIxPat (isVar : Expr → MetaM Bool) (e : Expr) : MetaM IxPat := do
   let e ← instantiateMVars e
   if e.isFVar then
-    if ← isVar e then return some (.var e)
-  let some (ctorVal, fields) ← asCtorApp? e | return none
-  if isPathCtor (← getEnv) ctorVal.name then return none
-  let mut ps := #[]
-  for f in fields do
-    let some p ← toIxPat isVar f | return none
-    ps := ps.push p
-  return some (.ctor ctorVal.name ps)
+    if ← isVar e then return .var e
+  let some (ctorVal, fields) ← asCtorApp? e | return .term e
+  unless ← isIxCaseType ctorVal.induct do return .term e
+  return .ctor ctorVal.name (← fields.mapM (toIxPat isVar))
 
 inductive IxUnify where
-  | ok (bindings : Array (Expr × Expr))
+  /-- Values of the pattern variables, and equations `(t, s)` (`t` from a `term` pattern). -/
+  | ok (bindings : Array (Expr × Expr)) (eqs : Array (Expr × Expr))
   | conflict
   | stuck (pat : IxPat) (t : Expr)
 
 /-- Matches the index `t` of a constructor against an index pattern. -/
 partial def unifyIx (pat : IxPat) (t : Expr) : MetaM IxUnify := do
   match pat with
-  | .var x => return .ok #[(x, t)]
+  | .var x => return .ok #[(x, t)] #[]
+  | .term u => return .ok #[] #[(u, t)]
   | .ctor c fs =>
     let some (ctorVal, fields) ← asCtorApp? t | return .stuck pat t
     if ctorVal.name != c then return .conflict
     let mut bs := #[]
+    let mut es := #[]
     for h : j in [0:fs.size] do
       match ← unifyIx fs[j] fields[j]! with
-      | .ok b => bs := bs ++ b
+      | .ok b e => bs := bs ++ b; es := es ++ e
       | r => return r
-    return .ok bs
+    return .ok bs es
 
 /-- Unifies the indices of a constructor with the index patterns of the scrutinee. -/
 def unifyIxs (pats : Array IxPat) (ts : Array Expr) : MetaM IxUnify := do
   let mut bs := #[]
+  let mut es := #[]
   for h : k in [0:pats.size] do
     match ← unifyIx pats[k] ts[k]! with
-    | .ok b => bs := bs ++ b
+    | .ok b e => bs := bs ++ b; es := es ++ e
     | r => return r
-  return .ok bs
+  return .ok bs es
 
 /--
 `IxCase w ix pat k`: the type (in `Type w`) obtained by case analysis on `ix` following `pat`, with
-`PUnit` for the constructors that do not match. `k` receives the bindings of the pattern variables.
+`PUnit` for the constructors that do not match. `k` receives the bindings of the pattern variables
+and the equations `(t, ixᵢ)` of the `term` patterns, in the order of `IxPat.terms`.
 -/
-partial def mkIxCase (w : Level) (ix : Expr) (pat : IxPat) (k : Array (Expr × Expr) → MetaM Expr) :
-    MetaM Expr := do
+partial def mkIxCase (w : Level) (ix : Expr) (pat : IxPat)
+    (k : Array (Expr × Expr) → Array (Expr × Expr) → MetaM Expr) : MetaM Expr := do
   match pat with
-  | .var x => k #[(x, ix)]
+  | .var x => k #[(x, ix)] #[]
+  | .term t => k #[] #[(t, ix)]
   | .ctor c fs =>
     let ctorVal ← getConstInfoCtor c
     let indVal ← getConstInfoInduct ctorVal.induct
     let ixType ← whnf (← inferType ix)
     let .const _ us := ixType.getAppFn | throwError "unexpected index type{indentExpr ixType}"
     let ps := ixType.getAppArgs
-    unless indVal.numIndices == 0 && ps.size == indVal.numParams do
-      throwError "pattern matching: indices of type{indentExpr ixType}\nare not supported (the index type must not be an inductive family)"
     let recVal ← getConstInfoRec (mkRecName indVal.name)
     let shapes ← getMinorShapes indVal.name
-    if shapes.any (·.isPath) then
-      throwError "pattern matching: indices in the higher inductive type{indentExpr ixType}\nare not supported"
     let tw := mkSort (mkLevelSucc w)
     let motive ← withLocalDeclD `t ixType fun t => mkLambdaFVars #[t] tw
     let mut recType ← instantiateForall recVal.type (ps.push motive)
@@ -185,12 +218,12 @@ partial def mkIxCase (w : Level) (ix : Expr) (pat : IxPat) (k : Array (Expr × E
       let minor ← forallBoundedTelescope mt s.numBinders fun xs _ => do
         if s.ctor == c then
           let fields := xs[*...s.numFields].toArray
-          let rec go (j : Nat) (acc : Array (Expr × Expr)) : MetaM Expr := do
+          let rec go (j : Nat) (acc eqs : Array (Expr × Expr)) : MetaM Expr := do
             if h : j < fs.size then
-              mkIxCase w fields[j]! fs[j] fun b => go (j + 1) (acc ++ b)
+              mkIxCase w fields[j]! fs[j] fun b e => go (j + 1) (acc ++ b) (eqs ++ e)
             else
-              k acc
-          mkLambdaFVars xs (← go 0 #[])
+              k acc eqs
+          mkLambdaFVars xs (← go 0 #[] #[])
         else
           mkLambdaFVars xs (mkConst ``PUnit [w])
       minors := minors.push minor

@@ -34,13 +34,11 @@ of the recursive call
   notStructural k
 is not a recursive field of the split
 match_errors.lean:55:4: error: structural recursion in cubical mode: the recursive `match` must be the whole body of the definition (use equations `| pat => rhs` or `:= match x with …`)
-match_errors.lean:64:72: error: pattern matching on
-  v
+match_errors.lean:65:2: error: structural recursion on
+  x✝
 of type
-  Vec A (n.add n)
-the index
-  n.add n
-is not a variable or a constructor pattern over distinct variables; unifying it is not supported
+  Vec A (n.add m)
+is not supported: its indices are not constructor patterns over distinct variables (they need equations)
 match_errors.lean:70:2: error: missing cases:
   Vec.cons a✝ v✝
 match_errors.lean:74:4: error: invalid pattern: `Bool.zero` is not a constructor

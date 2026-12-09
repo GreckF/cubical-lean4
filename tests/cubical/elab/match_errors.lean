@@ -2,7 +2,7 @@ prelude
 import Cubical.Prelude
 
 /-! Negative tests for cubical pattern matching: boundary mismatches (naming the clause and the
-face), missing and redundant cases, unsupported recursion and index unification. -/
+face), missing and redundant cases, unsupported recursion (also on indices that need equations). -/
 
 open Cubical
 
@@ -60,10 +60,10 @@ inductive Vec (A : Type u) : Nat → Type u where
   | nil : Vec A .zero
   | cons {n : Nat} (a : A) (v : Vec A n) : Vec A (.succ n)
 
--- indices that are not constructor patterns over distinct variables
-def badIndex {A : Type u} (n : Nat) (v : Vec A (Nat.add n n)) : Bool := match v with
-  | .nil => .true
-  | .cons _ _ => .false
+-- structural recursion on a vector whose index needs equations is not supported
+def badIndex {A : Type u} {n m : Nat} : Vec A (Nat.add n m) → Nat
+  | .nil => .zero
+  | .cons _ v => Nat.succ (badIndex (m := Nat.zero) v)
 
 -- missing case of an inductive family (the `cons` case is not impossible)
 def missingCons {A : Type u} : Vec A n → Bool

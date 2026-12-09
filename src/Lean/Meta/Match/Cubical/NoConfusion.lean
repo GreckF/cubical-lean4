@@ -66,15 +66,16 @@ def FieldPath.app (fp : FieldPath) (h r : Expr) : Expr :=
 `ctorType` is the type of a constructor applied to its parameters. Introduces the paths
 `h_j : PathP (fun i => B_j (h_1 i) … (h_{j-1} i)) xs[j] ys[j]` between the fields and calls `k`.
 -/
-partial def withFieldPaths (ctorType : Expr) (xs ys : Array Expr)
-    (k : Array Expr → Array FieldPath → MetaM α) (j : Nat := 0) (hs : Array Expr := #[])
-    (infos : Array FieldPath := #[]) : MetaM α := do
-  if j < xs.size then
-    let (line, level, name) ← withLocalDeclD `i mkI fun i => do
+def withFieldPaths {n : Type → Type} [Monad n] [MonadControlT MetaM n] [MonadLiftT MetaM n]
+    (ctorType : Expr) (xs ys : Array Expr)
+    (k : Array Expr → Array FieldPath → n α) (j : Nat := 0) (hs : Array Expr := #[])
+    (infos : Array FieldPath := #[]) : n α := do
+  if _hj : j < xs.size then
+    let (line, level, name) ← (withLocalDeclD `i mkI fun i => do
       let vals := (hs.zip infos).map fun (h, fp) => fp.app h i
       let ty ← whnfD (← instantiateForall ctorType vals)
       let .forallE n d _ _ := ty | throwError "noConfusion: unexpected constructor type{indentExpr ty}"
-      return (← mkLambdaFVars #[i] d, ← typeLevel d, n)
+      return (← mkLambdaFVars #[i] d, ← typeLevel d, n) : MetaM _)
     let homogeneous := !line.bindingBody!.hasLooseBVars
     let fp : FieldPath := { level, line, lhs := xs[j]!, rhs := ys[j]!, homogeneous }
     let hName := Name.mkSimple ("h_" ++ name.eraseMacroScopes.toString)
@@ -82,6 +83,7 @@ partial def withFieldPaths (ctorType : Expr) (xs ys : Array Expr)
       withFieldPaths ctorType xs ys k (j + 1) (hs.push h) (infos.push fp)
   else
     k hs infos
+termination_by xs.size - j
 
 /-- Sets the binder infos of the first binders of nested `forallE`/`lam`s. -/
 def setBinderInfos (e : Expr) (bis : List BinderInfo) : Expr :=
