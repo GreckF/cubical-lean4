@@ -1,0 +1,77 @@
+name: Cubical toolchain release
+
+# Publishes a release that elan can install: a `lean-toolchain` file containing
+# `GreckF/lean4:<tag>` makes elan download `lean-cubical-linux.tar.gz` from it.
+# The archive bundles the cubical library in `lib/lean`, so `import Cubical` needs no `LEAN_PATH`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (users write GreckF/lean4:<tag> in lean-toolchain)"
+        required: true
+        default: cubical-v1
+      from_source:
+        description: "Build lean from source (2-3 hours) instead of reusing the binary on the toolchain branch"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgmp-dev libuv1-dev cmake clang python3
+
+      - name: Build lean from source
+        if: inputs.from_source
+        run: |
+          cmake --preset release
+          make -j"$(nproc)" -C build/release
+          mkdir -p "$RUNNER_TEMP/tc/bin" "$RUNNER_TEMP/tc/lib/lean"
+          cp build/release/stage1/bin/lean "$RUNNER_TEMP/tc/bin/"
+          cp build/release/stage1/lib/lean/lib{leanshared*,Init_shared}.so "$RUNNER_TEMP/tc/lib/lean/"
+
+      - name: Fetch prebuilt lean from the toolchain branch
+        if: ${{ !inputs.from_source }}
+        run: |
+          git fetch --depth 1 origin toolchain
+          git show FETCH_HEAD:cubical-lean-linux-x86_64.tar.gz.part00 > "$RUNNER_TEMP/p0"
+          git show FETCH_HEAD:cubical-lean-linux-x86_64.tar.gz.part01 > "$RUNNER_TEMP/p1"
+          cat "$RUNNER_TEMP/p0" "$RUNNER_TEMP/p1" > "$RUNNER_TEMP/prebuilt.tar.gz"
+          echo "574718e299c528563ea805a056be657c49923b80e9321b17ac94f31c43478578  $RUNNER_TEMP/prebuilt.tar.gz" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/tc"
+          tar xzf "$RUNNER_TEMP/prebuilt.tar.gz" -C "$RUNNER_TEMP/tc" --strip-components=1
+
+      - name: Build the cubical library into the toolchain
+        run: |
+          LEAN="$RUNNER_TEMP/tc/bin/lean" CUBICAL_OUT="$RUNNER_TEMP/tc/lib/lean" cubical/build.sh
+          env -u LEAN_PATH "$RUNNER_TEMP/tc/bin/lean" playground/Hello.lean
+
+      - name: Package
+        run: |
+          mkdir -p "$RUNNER_TEMP/pkg"
+          cp -r "$RUNNER_TEMP/tc" "$RUNNER_TEMP/pkg/cubical-lean"
+          tar czf lean-cubical-linux.tar.gz -C "$RUNNER_TEMP/pkg" cubical-lean
+          sha256sum lean-cubical-linux.tar.gz | tee lean-cubical-linux.tar.gz.sha256
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          notes="Install with elan: put \`GreckF/lean4:$TAG\` in a \`lean-toolchain\` file. Linux x86_64 only; built from $GITHUB_SHA. See doc/cubical/INSTALL.md."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" lean-cubical-linux.tar.gz lean-cubical-linux.tar.gz.sha256 --clobber
+          else
+            gh release create "$TAG" lean-cubical-linux.tar.gz lean-cubical-linux.tar.gz.sha256 \
+              --target "$GITHUB_SHA" --title "Cubical Lean toolchain $TAG" --notes "$notes"
+          fi
