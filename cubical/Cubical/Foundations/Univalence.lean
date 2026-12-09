@@ -119,7 +119,7 @@ def unglueEquiv : Equiv (Glue B T e) B := Equiv.mk (fun x => unglue x) (unglueIs
 
 end
 
-/-- The types equivalent to `B` form a contractible type. -/
+/-- The types equivalent to `B` form a contractible type (via `unglueEquiv`). -/
 def EquivContr (B : Type u) : isContr (Sigma (fun (A : Type u) => Equiv A B)) :=
   Sigma.mk (Sigma.mk B (idEquiv B)) (fun w => fun i =>
     Sigma.mk (Glue B (φ := F.or (F.eq i i0) (F.eq i i1)) ([i = 0 ↦ B, i = 1 ↦ w.fst])
@@ -133,5 +133,34 @@ def EquivJ {B : Type u} (P : (A : Type u) → Equiv A B → Type v) (r : P B (id
     {A : Type u} (e : Equiv A B) : P A e :=
   subst (fun (w : Sigma (fun (A : Type u) => Equiv A B)) => P w.fst w.snd)
     (isContrToIsProp (EquivContr B) (Sigma.mk B (idEquiv B)) (Sigma.mk A e)) r
+
+section
+variable {A B C : Type u}
+
+/-- Propositional extensionality: logically equivalent propositions are equal. -/
+def propExt (hA : isProp A) (hB : isProp B) (f : A → B) (g : B → A) : A ≡ B :=
+  isoToPath (Iso.mk f g (fun b => hB (f (g b)) b) (fun a => hA (g (f a)) a))
+
+/-- `pathToEquiv` turns composition of paths into composition of equivalences. -/
+def pathToEquivTrans (p : A ≡ B) (q : B ≡ C) :
+    pathToEquiv (trans p q) ≡ compEquiv (pathToEquiv p) (pathToEquiv q) :=
+  equivEq (funExt fun a => transportComposite p q a)
+
+/-- `ua` turns composition of equivalences into composition of paths. -/
+def uaCompEquiv (e : Equiv A B) (f : Equiv B C) : ua (compEquiv e f) ≡ trans (ua e) (ua f) :=
+  trans (cong ua (equivEq (e := compEquiv e f) (f := pathToEquiv (trans (ua e) (ua f)))
+      (funExt fun a =>
+      trans (sym (uaβ f (e.toFun a))) (trans (cong (transport (ua f)) (sym (uaβ e a)))
+        (sym (transportComposite (ua e) (ua f) a))))))
+    (uaPathToEquiv (trans (ua e) (ua f)))
+
+/-- `ua` turns the inverse equivalence into the inverse path. -/
+def uaInvEquiv (e : Equiv A B) : ua (invEquiv e) ≡ sym (ua e) :=
+  EquivJ (fun _ e => ua (invEquiv e) ≡ sym (ua e))
+    (trans (cong ua (equivEq (e := invEquiv (idEquiv B)) (f := idEquiv B) (refl _)))
+      (trans uaIdEquiv
+      (trans (sym (symRefl B)) (cong sym (sym uaIdEquiv))))) e
+
+end
 
 end Cubical

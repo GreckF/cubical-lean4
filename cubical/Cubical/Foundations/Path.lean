@@ -222,6 +222,14 @@ def toPathP {x : A i0} {y : A i1} (p : coe A i0 i1 x ≡ y) : PathP A x y :=
 def fromPathP {x : A i0} {y : A i1} (p : PathP A x y) : coe A i0 i1 x ≡ y :=
   fun i => coe A i i1 (p i)
 
+/-- Composition of a dependent path with a path in the end fiber. -/
+def compPathP' {x : A i0} {y z : A i1} (p : PathP A x y) (q : y ≡ z) : PathP A x z :=
+  fun i => hcom (A := A i) i0 i1 (fun j => [i = 0 ↦ x, i = 1 ↦ q j]) (inS (p i))
+
+/-- Composition of a path in the start fiber with a dependent path. -/
+def compPathP'' {x y : A i0} {z : A i1} (q : x ≡ y) (p : PathP A y z) : PathP A x z :=
+  fun i => hcom (A := A i) i1 i0 (fun j => [i = 0 ↦ q j, i = 1 ↦ z]) (inS (p i))
+
 /-- The filler of a coercion: a dependent path from `x` to `coe A i0 i1 x`. -/
 def coeFiller (x : A i0) : PathP A x (coe A i0 i1 x) := fun i => coe A i0 i x
 

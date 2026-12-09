@@ -26,6 +26,9 @@ example : transport (isoToPath notIso) Bool.false ≡ Bool.true := refl _
 example : transportInv (isoToPath notIso) Bool.false ≡ Bool.true := refl _
 example : (pathToEquiv (ua notEquiv)).toFun Bool.true ≡ Bool.false := refl _
 example : transport (trans (isoToPath notIso) (isoToPath notIso)) Bool.true ≡ Bool.true := refl _
+example : transport (ua (compEquiv notEquiv notEquiv)) Bool.true ≡ Bool.true := refl _
+example : transport (ua (invEquiv notEquiv)) Bool.true ≡ Bool.false := refl _
+example : transport (sym (ua notEquiv)) Bool.true ≡ Bool.false := refl _
 #reduce transport (isoToPath notIso) Bool.true
 #reduce invEq notEquiv Bool.true
 

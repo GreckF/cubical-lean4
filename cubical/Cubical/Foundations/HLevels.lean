@@ -156,6 +156,16 @@ def isPropIsOfHLevel : (n : Nat) → isProp (isOfHLevel n A)
 
 end
 
+/-- Homotopy levels are upwards closed: level `n` implies level `n + m`. -/
+def isOfHLevelPlus {A : Type u} (n : Nat) : (m : Nat) → isOfHLevel n A → isOfHLevel (Nat.add n m) A
+  | .zero, h => h
+  | .succ m, h => isOfHLevelSuc (Nat.add n m) (isOfHLevelPlus n m h)
+
+/-- A proposition has every positive homotopy level. -/
+def isPropToIsOfHLevelSucc {A : Type u} (h : isProp A) : (n : Nat) → isOfHLevelSucc n A
+  | .zero => h
+  | .succ n => isOfHLevelSuccSuc n (isPropToIsOfHLevelSucc h n)
+
 /-! ## Retracts -/
 
 section
