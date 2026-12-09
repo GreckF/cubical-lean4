@@ -1,4 +1,4 @@
-# Cartesian Cubical Lean · 立方 Lean
+# Cubical Lean
 
 [English](#english) · [中文](#中文)
 
