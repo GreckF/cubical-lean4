@@ -1,0 +1,40 @@
+5
+12
+120
+4
+0
+1024
+3
+5
+PathP.lam fun i => Nat.zero.succ.succ.succ.succ.succ
+PathP.lam fun i => Nat.zero.succ.succ.succ.succ.succ.succ
+Dec.yes (PathP.lam fun i => Nat.zero.succ.succ.succ)
+Bool.false
+Bool.true
+Bool.false
+Bool.false
+Dec.no fun h => coe (fun i => Bool.noConfusionType Empty Bool.true (h.app i)) i0 i1 fun k => k
+Bool.true
+Bool.false
+3
+Int.pos 4
+Int.negsuc 5
+Int.pos 12
+Int.negsuc 2
+Int.negsuc 2
+Int.negsuc 1
+Int.pos 3
+Int.negsuc Nat.zero
+Int.pos 1
+data_nat_int.lean:72:29: error: Type mismatch
+  refl ?m.5
+has type
+  PathP (fun _ => ?m.4) ?m.5 ?m.5
+but is expected to have type
+  PathP (fun _ => Nat) (Nat.add 2 2) 5
+data_nat_int.lean:74:58: error: Type mismatch
+  refl ?m.6
+has type
+  PathP (fun _ => ?m.5) ?m.6 ?m.6
+but is expected to have type
+  PathP (fun _ => Int) (transport sucPathInt (Int.pos 0)) (Int.pos 0)
