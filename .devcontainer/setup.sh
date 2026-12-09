@@ -13,8 +13,20 @@ SHA256=574718e299c528563ea805a056be657c49923b80e9321b17ac94f31c43478578
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DEST=${CUBICAL_TOOLCHAIN_DIR:-$HOME/.cubical-lean}
 
-if command -v apt-get >/dev/null && ! ldconfig -p | grep -q 'libgmp.so.10\b' ; then
-  sudo apt-get update -qq && sudo apt-get install -y -qq libgmp10 libuv1 python3
+# Runtime libraries of the prebuilt `lean`. Ubuntu 24.04 renamed some packages (`*t64`).
+missing=()
+ldconfig -p | grep -q 'libgmp\.so\.10 ' || missing+=(libgmp10)
+ldconfig -p | grep -q 'libuv\.so\.1 ' || missing+=(libuv1t64:libuv1)
+ldconfig -p | grep -q 'libcrypto\.so\.3 ' || missing+=(libssl3t64:libssl3)
+command -v python3 >/dev/null || missing+=(python3)
+if [ ${#missing[@]} -gt 0 ] && command -v apt-get >/dev/null; then
+  echo "==> installing runtime libraries"
+  sudo apt-get update -qq
+  for alts in "${missing[@]}"; do
+    for pkg in ${alts//:/ }; do
+      sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$pkg" >/dev/null 2>&1 && break
+    done
+  done
 fi
 
 echo "==> downloading the cubical lean toolchain ($TAG)"

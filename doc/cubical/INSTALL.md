@@ -26,7 +26,7 @@ Either way you end up with three things:
 ### Option A: prebuilt toolchain (Linux x86_64)
 
 You need `git`, `curl`, `python3`, and the runtime libraries GMP and libuv
-(`sudo apt install libgmp10 libuv1` on Debian/Ubuntu; usually already there).
+(`sudo apt install libgmp10 libuv1`; on Ubuntu 24.04 the package is called `libuv1t64`).
 
 **1. Get the sources** (you need them for the library):
 
@@ -186,7 +186,7 @@ the exact `lean` that produced them; `build.sh` notices a newer `lean` and rebui
 | Symptom | Likely cause and fix |
 |---|---|
 | `unknown module prefix 'Cubical'` / `object file ... does not exist` | `LEAN_PATH` is not set, is relative, or the library isn't built. Run `cubical/build.sh` and use an absolute `LEAN_PATH`. In VS Code, restart the server after setting it. |
-| `error while loading shared libraries: libgmp.so.10` (or `libuv.so.1`) | Install the runtime libraries: `sudo apt install libgmp10 libuv1`. |
+| `error while loading shared libraries: libgmp.so.10` (or `libuv.so.1`) | Install the runtime libraries: `sudo apt install libgmp10 libuv1` (`libuv1t64` on Ubuntu 24.04). |
 | Errors like `failed to read file ..., incompatible header` | The library was built with a different `lean`. Rerun `cubical/build.sh`. |
 | The editor reports errors about `Prop`, `Eq` or `Init` | It is using a regular Lean toolchain. Check the `lean-toolchain` file and `lean --version`. |
 | `elan: command not found` | Add `~/.elan/bin` to your `PATH`, or open a new terminal. |
@@ -216,7 +216,7 @@ Delete `~/.cubical-lean` and the cloned repository, and run `elan toolchain unin
 
 ### 方式 A：预编译工具链（Linux x86_64）
 
-需要 `git`、`curl`、`python3`，以及运行库 GMP 和 libuv（Debian/Ubuntu 上是 `sudo apt install libgmp10 libuv1`，一般系统里已经有了）。
+需要 `git`、`curl`、`python3`，以及运行库 GMP 和 libuv（`sudo apt install libgmp10 libuv1`；Ubuntu 24.04 上这个包叫 `libuv1t64`）。
 
 **1. 下载源码**（标准库在源码里）：
 
@@ -359,7 +359,7 @@ git pull
 | 现象 | 可能的原因和解决办法 |
 |---|---|
 | `unknown module prefix 'Cubical'` / `object file ... does not exist` | 没设 `LEAN_PATH`、设成了相对路径，或者标准库还没编译。运行 `cubical/build.sh`，并使用绝对路径的 `LEAN_PATH`。在 VS Code 里，设好之后要重启语言服务器。 |
-| `error while loading shared libraries: libgmp.so.10`（或 `libuv.so.1`） | 安装运行库：`sudo apt install libgmp10 libuv1`。 |
+| `error while loading shared libraries: libgmp.so.10`（或 `libuv.so.1`） | 安装运行库：`sudo apt install libgmp10 libuv1`（Ubuntu 24.04 上是 `libuv1t64`）。 |
 | `failed to read file ..., incompatible header` 之类的错误 | 标准库是用另一个 `lean` 编译的。重新运行 `cubical/build.sh`。 |
 | 编辑器报关于 `Prop`、`Eq` 或 `Init` 的错 | 它用的是普通 Lean 工具链。检查 `lean-toolchain` 文件和 `lean --version`。 |
 | `elan: command not found` | 把 `~/.elan/bin` 加进 `PATH`，或者开一个新终端。 |
