@@ -11,5 +11,8 @@ import Cubical.HITs.Susp
 import Cubical.HITs.Sn
 import Cubical.HITs.Torus
 import Cubical.HITs.Pushout
+import Cubical.HITs.PropositionalTruncation
+import Cubical.HITs.SetTruncation
+import Cubical.HITs.SetQuotients
 
 /-! Aggregator for `Cubical.HITs.*`: import every module of this part of the library here. -/

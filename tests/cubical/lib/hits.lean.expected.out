@@ -1,0 +1,32 @@
+fun i => Interval.seg i
+fun {A} a b p i => p.app i
+fun i => S1.hcom i0 i1 (fun j => sys (fun o => S1.base) fun o => S1.loop j) (inS (S1.loop i))
+fun {A} a p i => p.app i
+Susp.north
+fun i => S1.loop i
+fun i =>
+  Susp.hcom i0 i1
+    (fun j =>
+      sys (fun o => Susp.north) fun o =>
+        Susp.hcom i0 i1 (fun j_1 => sys (fun o => Susp.merid Bool.true j_1) fun o => Susp.north) (inS Susp.north))
+    (inS (Susp.merid Bool.false i))
+fun i j => S2.surf i j
+Susp.north
+fun i j => { fst := S1.loop i, snd := S1.loop j }
+fun i j => Torus.square i j
+fun i => Susp.merid Bool.true i
+fun i => { fst := Bool.true, snd := Bool.false }
+fun i => Bool.true
+fun {A B} hB f a => f a
+fun {A B} f a b i => (PropTrunc.inc (f a)).squash (PropTrunc.inc (f b)) i
+fun {A B} hB f a => f a
+fun {A} {R} {B} hB f hf a b r i => (hf a b r).app i
+hits.lean:56:2: error: boundary mismatch: the case for
+  x✝.squash y✝ i✝
+does not agree with the case for
+  x✝
+on the face i✝ = i0:
+  this case gives
+  Bool.true
+  but the boundary requires
+  x_ih✝

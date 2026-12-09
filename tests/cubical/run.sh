@@ -2,7 +2,7 @@
 # Runs the cubical test suites with the stage1 `lean` (override with `LEAN=...`).
 #   tests/cubical/run.sh            all suites
 #   tests/cubical/run.sh kernel     only the kernel suite (tests/cubical/kernel)
-#   tests/cubical/run.sh elab       only the elaborator/library suite (tests/cubical/elab)
+#   tests/cubical/run.sh elab       only the elaborator and library suites (tests/cubical/{elab,lib})
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 LEAN=${LEAN:-$ROOT/build/release/stage1/bin/lean}
@@ -39,8 +39,8 @@ run_kernel() {
   done
 }
 
-# Elaborator and library tests: cubical files (`prelude`, `import Cubical.Prelude`) run with the
-# cubical library (built by cubical/build.sh) on LEAN_PATH. `foo.lean` passes if its output equals
+# Elaborator (tests/cubical/elab) and library (tests/cubical/lib) tests: cubical files (`prelude`,
+# `import Cubical.Prelude`) run with the cubical library (built by cubical/build.sh) on LEAN_PATH. `foo.lean` passes if its output equals
 # `foo.lean.expected.out` (if present), and otherwise if it reports no error.
 run_elab() {
   local dir=$ROOT/tests/cubical/elab
@@ -48,20 +48,23 @@ run_elab() {
     echo "FAIL cubical library does not build"; sed 's/^/    /' "$OUT/lib.log"; failed=1; return
   fi
   echo "ok   cubical library"
-  for t in "$dir"/*.lean; do
+  for t in "$dir"/*.lean "$ROOT"/tests/cubical/lib/*.lean; do
+    [ -f "$t" ] || continue
+    local tdir; tdir=$(dirname "$t")
+    local suite; suite=$(basename "$tdir")
     local name; name=$(basename "$t")
-    local log=$OUT/${name%.lean}.log
-    (cd "$dir" && LEAN_PATH=$ROOT/cubical/build/lib "$LEAN" "$name") >"$log" 2>&1
+    local log=$OUT/$suite-${name%.lean}.log
+    (cd "$tdir" && LEAN_PATH=$ROOT/cubical/build/lib "$LEAN" "$name") >"$log" 2>&1
     if [ -f "$t.expected.out" ]; then
       if diff -u "$t.expected.out" "$log" >"$OUT/diff" 2>&1; then
-        echo "ok   elab/$name"
+        echo "ok   $suite/$name"
       else
-        echo "FAIL elab/$name"; sed 's/^/    /' "$OUT/diff"; failed=1
+        echo "FAIL $suite/$name"; sed 's/^/    /' "$OUT/diff"; failed=1
       fi
     elif grep -q 'error' "$log"; then
-      echo "FAIL elab/$name"; sed 's/^/    /' "$log"; failed=1
+      echo "FAIL $suite/$name"; sed 's/^/    /' "$log"; failed=1
     else
-      echo "ok   elab/$name"
+      echo "ok   $suite/$name"
     fi
   done
 }
