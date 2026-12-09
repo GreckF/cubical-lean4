@@ -28,14 +28,14 @@ namespace SetQuot
 variable {A : Type u} {R : A → A → Type v}
 
 /-- The set quotient is a set. -/
-def isSetSetQuot : (x y : SetQuot A R) → (p q : x ≡ y) → p ≡ q :=
+def isSetSetQuot : isSet (SetQuot A R) :=
   fun x y p q => fun i => fun j => squash x y p q i j
 
 /-- Related elements are identified. -/
 def eqP {a b : A} (r : R a b) : (mk a : SetQuot A R) ≡ mk b := fun i => eq a b r i
 
 /-- The universal property: lift a map that respects the relation to a set. -/
-def rec' {B : Type w} (hB : (x y : B) → (p q : x ≡ y) → p ≡ q) (f : A → B)
+def rec' {B : Type w} (hB : isSet B) (f : A → B)
     (hf : (a b : A) → R a b → f a ≡ f b) : SetQuot A R → B
   | .mk a => f a
   | .eq a b r i => hf a b r i
@@ -43,12 +43,12 @@ def rec' {B : Type w} (hB : (x y : B) → (p q : x ≡ y) → p ≡ q) (f : A �
     hB (rec' hB f hf x) (rec' hB f hf y) (fun k => rec' hB f hf (p k)) (fun k => rec' hB f hf (q k)) i j
 
 /-- Elimination into a family of propositions. -/
-def elimProp {P : SetQuot A R → Type w} (hP : (x : SetQuot A R) → (a b : P x) → a ≡ b)
+def elimProp {P : SetQuot A R → Type w} (hP : (x : SetQuot A R) → isProp (P x))
     (f : (a : A) → P (mk a)) : (x : SetQuot A R) → P x
   | .mk a => f a
-  | .eq a b r i => propPathP (B := fun j => P (eq a b r j)) (fun j => hP (eq a b r j)) (f a) (f b) i
+  | .eq a b r i => isPropToPathP (B := fun j => P (eq a b r j)) (fun j => hP (eq a b r j)) (f a) (f b) i
   | .squash x y p q i j =>
-    propSquareP (B := fun i j => P (squash x y p q i j)) (fun i j => hP (squash x y p q i j))
+    isPropToSquareP (B := fun i j => P (squash x y p q i j)) (fun i j => hP (squash x y p q i j))
       (r := fun _ => elimProp hP f x) (s := fun _ => elimProp hP f y)
       (fun k => elimProp hP f (p k)) (fun k => elimProp hP f (q k)) i j
 

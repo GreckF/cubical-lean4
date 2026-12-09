@@ -47,10 +47,15 @@ example (x : Prod S1 S1) : Torus.t2c (Torus.c2t x) ≡ x := Torus.t2c_c2t x
   SetQuot.rec' hB f hf (SetQuot.eq a b r i)
 -- `propPathP` has the given endpoints
 example {B : I → Type} (hB : (i : I) → (x y : B i) → x ≡ y) (b0 : B i0) (b1 : B i1) :
-    propPathP hB b0 b1 i0 ≡ b0 := refl _
+    isPropToPathP hB b0 b1 i0 ≡ b0 := refl _
 example {B : I → Type} (hB : (i : I) → (x y : B i) → x ≡ y) (b0 : B i0) (b1 : B i1) :
-    propPathP hB b0 b1 i1 ≡ b1 := refl _
+    isPropToPathP hB b0 b1 i1 ≡ b1 := refl _
 -- negative: a recursor into a non-proposition needs the proof that it is one
 def bad {A : Type} (f : A → Bool) : PropTrunc A → Bool
   | .inc a => f a
   | .squash _ _ _ => Bool.true
+-- equivalences: transport along `Torus ≡ S1 × S1` and `Susp Bool ≡ S1` is the map, up to a path
+-- (no regularity: the result is a composition with an empty system in the higher inductive type)
+example : transport Torus.pathS1S1 Torus.point ≡ Prod.mk S1.base S1.base := isoToPathβ _ _
+example : transport suspBoolPathS1 Susp.south ≡ S1.base := isoToPathβ _ _
+#reduce fun (i : I) => (Susp.mapIso (Iso.refl' Bool)).toFun (Susp.merid .true i)

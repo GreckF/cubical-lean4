@@ -5,6 +5,7 @@ Authors: Claude
 -/
 prelude
 import Cubical.HITs.S1.Base
+import Cubical.Foundations.Univalence
 
 /-!
 # The torus
@@ -49,6 +50,14 @@ def t2c_c2t : (p : Prod S1 S1) → t2c (c2t p) ≡ p
   | (.loop i, .base) => refl (Prod.mk (S1.loop i) S1.base)
   | (.base, .loop j) => refl (Prod.mk S1.base (S1.loop j))
   | (.loop i, .loop j) => refl (Prod.mk (S1.loop i) (S1.loop j))
+
+/-- The torus is isomorphic to the product of two circles. -/
+def isoS1S1 : Iso Torus (Prod S1 S1) := Iso.mk t2c c2t t2c_c2t c2t_t2c
+
+def equivS1S1 : Equiv Torus (Prod S1 S1) := isoToEquiv isoS1S1
+
+/-- The torus is the product of two circles. -/
+def pathS1S1 : Torus ≡ Prod S1 S1 := isoToPath isoS1S1
 
 end Torus
 

@@ -5,7 +5,7 @@ Authors: Claude
 -/
 prelude
 import Cubical.HITs.Susp
-import Cubical.Foundations.Path
+import Cubical.Foundations.Univalence
 
 /-!
 # `Susp Bool` is the circle
@@ -46,5 +46,28 @@ def s1ToSuspBool_suspBoolToS1 : (x : Susp Bool) → s1ToSuspBool (suspBoolToS1 x
   | .south => Susp.meridP Bool.true
   | .merid .false i => transSymSquare (Susp.meridP Bool.false) (Susp.meridP Bool.true) i
   | .merid .true i => fun j => connAnd (fun k => Susp.merid (A := Bool) .true k) i j
+
+/-- `Susp Bool` is isomorphic to the circle. -/
+def suspBoolIsoS1 : Iso (Susp Bool) S1 :=
+  Iso.mk suspBoolToS1 s1ToSuspBool suspBoolToS1_s1ToSuspBool s1ToSuspBool_suspBoolToS1
+
+def suspBoolEquivS1 : Equiv (Susp Bool) S1 := isoToEquiv suspBoolIsoS1
+
+/-- `Susp Bool` is the circle (agda/cubical `SuspBool≡S¹`). -/
+def suspBoolPathS1 : Susp Bool ≡ S1 := isoToPath suspBoolIsoS1
+
+/-- Suspension preserves isomorphisms. -/
+def Susp.mapIso {A : Type u} {B : Type u} (e : Iso A B) : Iso (Susp A) (Susp B) :=
+  Iso.mk (Susp.map e.toFun) (Susp.map e.inv) (sec e.toFun e.inv e.rightInv) (sec e.inv e.toFun e.leftInv)
+where
+  sec {A B : Type u} (f : A → B) (g : B → A) (h : (b : B) → f (g b) ≡ b) :
+      (x : Susp B) → Susp.map f (Susp.map g x) ≡ x
+    | .north => refl _
+    | .south => refl _
+    | .merid b i => fun j => Susp.merid (h b j) i
+
+/-- Suspension preserves equivalences. -/
+def Susp.mapEquiv {A : Type u} {B : Type u} (e : Equiv A B) : Equiv (Susp A) (Susp B) :=
+  isoToEquiv (Susp.mapIso (equivToIso e))
 
 end Cubical

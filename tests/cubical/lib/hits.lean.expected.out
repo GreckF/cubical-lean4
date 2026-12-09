@@ -30,3 +30,4 @@ on the face i✝ = i0:
   Bool.true
   but the boundary requires
   x_ih✝
+fun i => Susp.merid Bool.true i
