@@ -1,0 +1,15 @@
+Int.pos 1
+Int.pos 2
+Int.pos 5
+Int.pos 4
+Int.pos Nat.zero
+Int.negsuc Nat.zero
+Int.negsuc 2
+Int.pos Nat.zero
+Int.pos 2
+s1.lean:25:53: error: Type mismatch
+  refl ?m.7
+has type
+  PathP (fun _ => ?m.6) ?m.7 ?m.7
+but is expected to have type
+  PathP (fun _ => Int) (winding (trans loopP loopP)) (Int.pos 1)

@@ -7,6 +7,7 @@ prelude
 import Cubical.Glue
 import Cubical.HITs.Interval
 import Cubical.HITs.S1.Base
+import Cubical.HITs.S1.Properties
 import Cubical.HITs.Susp
 import Cubical.HITs.Susp.Properties
 import Cubical.HITs.Sn
