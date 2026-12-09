@@ -38,6 +38,9 @@ tree in the style of [CAgda] Sect. 4.3, and every split is a `T.rec` application
 * structural recursion: if the `match` is the body of a definition `f` and the right-hand sides
   call `f`, the first split is on the recursive argument and the motive generalises the other
   varying arguments; recursive calls on (applied) recursive fields become inductive hypotheses.
+  If that fails, course-of-values recursion: the recursor computes pairs of the value and a memo
+  table (`mkBelow`, `Prod`/`PUnit` by `T.rec`, no `Prop`), and calls on any structural subterm
+  become projections of the table (not for higher inductive types).
 
 To make the boundary conditions definitional, splits are uniform: a variable is split as soon as
 *some* clause has a constructor pattern at its position, in every branch.
@@ -67,8 +70,13 @@ structure RecInfo where
   genPos : Array Nat := #[]
   /-- Argument positions determined by the recursive argument's indices. -/
   ixPos : Array Nat := #[]
-  /-- Recursive fields (possibly applied) and their inductive hypotheses. -/
+  /--
+  Recursive fields (possibly applied) and their inductive hypotheses. With `cov`, the structural
+  subterms and their memo-table entries (pairs of the value and the table of the subterm).
+  -/
   ihs : Array (Expr × Expr) := #[]
+  /-- Course-of-values recursion (the split computes a memo table, `brecOn`-style). -/
+  cov : Bool := false
 
 /--
 Boundary condition of a path-constructor case compiled in *path mode*: the case tree computes a
@@ -572,6 +580,17 @@ def computeToGen (P : Problem) (y : Expr) (patVars : Array Expr) (psFVars : FVar
       deps := deps.insert d.fvarId
   return res
 
+/-- `Prod.fst p` / `Prod.snd p`. -/
+def mkProdProj (fst : Bool) (p : Expr) : MetaM Expr := do
+  let T ← whnf (← inferType p)
+  unless T.isAppOfArity ``Prod 2 do throwError "product type expected{indentExpr T}"
+  let .const _ us := T.getAppFn | unreachable!
+  return mkApp3 (mkConst (if fst then ``Prod.fst else ``Prod.snd) us) (T.getArg! 0) (T.getArg! 1) p
+
+/-- `Prod A B` -/
+def mkProdType (A B : Expr) : MetaM Expr := do
+  return mkApp2 (mkConst ``Prod [← typeLevel A, ← typeLevel B]) A B
+
 /-- Replaces the recursive calls in `e` by inductive hypotheses. -/
 partial def replaceRecCalls (P : Problem) (e : Expr) : MetaM Expr := do
   let some r := P.rec? | return e
@@ -583,18 +602,29 @@ partial def replaceRecCalls (P : Problem) (e : Expr) : MetaM Expr := do
       throwRecErr m!"structural recursion: unsupported partial application{indentExpr t}"
     let a ← instantiateMVars args[r.pos]!
     let mut base? := none
+    let proj (p : Expr) : MetaM Expr := if r.cov then mkProdProj true p else pure p
     for (fld, ih) in r.ihs do
-      if a == fld then base? := some ih
-      else if a.getAppFn == fld then base? := some (mkAppN ih a.getAppArgs)
-      else if a.isAppOfArity PathPAppName 5 && a.getArg! 3 == fld then
+      if base?.isSome then break
+      if a == fld then base? := some (← proj ih)
+      else if a.getAppFn == fld then base? := some (← proj (mkAppN ih a.getAppArgs))
+      else if !r.cov && a.isAppOfArity PathPAppName 5 && a.getArg! 3 == fld then
         let ihType ← whnf (← inferType ih)
         if ihType.isAppOfArity PathPName 3 then
           let .const _ us := ihType.getAppFn | pure ()
           base? := some (mkPathPApp (us.headD Level.zero) (ihType.getArg! 0) (ihType.getArg! 1)
             (ihType.getArg! 2) ih (a.getArg! 4))
+    if base?.isNone && r.cov then
+      for (fld, ih) in r.ihs do
+        if ← (try withNewMCtxDepth (isDefEq a fld) catch _ => pure false) then
+          base? := some (← proj ih)
+          break
     let some base := base?
-      | throwRecErr m!"structural recursion on argument {r.pos + 1}: the argument{indentExpr a}\n\
-          of the recursive call{indentExpr t}\nis not a recursive field of the split"
+      | throwRecErr (if r.cov then
+          m!"structural recursion on argument {r.pos + 1}: the argument{indentExpr a}\n\
+            of the recursive call{indentExpr t}\nis not a structural subterm of the recursive argument"
+        else
+          m!"structural recursion on argument {r.pos + 1}: the argument{indentExpr a}\n\
+            of the recursive call{indentExpr t}\nis not a recursive field of the split")
     for h : k in [0:r.args.size] do
       if k == r.pos || r.genPos.contains k || r.ixPos.contains k then continue
       unless ← isDefEq args[k]! (P.current r.args[k]) do
@@ -797,9 +827,27 @@ partial def split (P : Problem) (y : Expr) (isRec : Bool) : M Expr := do
       genPos := genPos.push k
     ixPos := patVars.filterMap r.args.idxOf?
   let shapes ← getMinorShapes indName
-  let recLevels := w :: us
+  -- course-of-values recursion: the recursor computes pairs `(value, table)` where the table
+  -- `Below y` holds the pairs of the recursive fields (`brecOn` without `Prop`)
+  let cov := isRec && P.rec?.any (·.cov)
+  let mut recMotive := motive
+  let mut recLevels := w :: us
+  let mut belowFn? : Option Expr := none
+  if cov then
+    if shapes.any (·.isPath) then
+      throwRecErr m!"structural recursion on{indentExpr y}\nof the higher inductive type `{indName}`: \
+        only primitive recursion (recursive calls on the fields of the constructor) is supported, \
+        course-of-values recursion would need a memo table defined on the path constructors, agreeing \
+        with the tables of the point constructors on the boundary"
+    let (bf, w') ← mkBelow indVal recVal us ps motive w shapes
+    belowFn? := some bf
+    recMotive ← forallBoundedTelescope indTy indVal.numIndices fun ixs' _ => do
+      withLocalDeclD `x (mkAppN (mkConst indName us) (ps ++ ixs')) fun y' => do
+        let a := ixs'.push y'
+        mkLambdaFVars a (← mkProdType (mkAppN motive a).headBeta (mkAppN bf a).headBeta)
+    recLevels := (mkLevelMax w w').normalize :: us
   let mut recType ← instantiateForall (recVal.type.instantiateLevelParams recVal.levelParams recLevels)
-    (ps.push motive)
+    (ps.push recMotive)
   let mut minors := #[]
   for s in shapes do
     let .forallE _ mt b _ := recType | throwError "unexpected recursor type"
@@ -813,6 +861,12 @@ partial def split (P : Problem) (y : Expr) (isRec : Bool) : M Expr := do
       let cType ← whnf (← inferType cApp)
       let cIxs := cType.getAppArgs.extract np cType.getAppNumArgs
       let finish (v : Expr) : M Expr := do
+        let v ← if cov then
+          -- `(v, table)`, the table made of the inductive hypotheses
+          let .const _ prodUs := body.getAppFn | throwError "unexpected minor premise type{indentExpr body}"
+          let table ← mkTable (body.getArg! 1) ihs.toList
+          pure (mkApp4 (mkConst ``Prod.mk prodUs) (body.getArg! 0) (body.getArg! 1) v table)
+        else pure v
         let v ← if s.isPath then
           let .const _ subUs := body.getAppFn | throwError "unexpected minor premise type{indentExpr body}"
           pure (mkInS (subUs.headD Level.zero) (body.getArg! 0) (body.getArg! 1) v)
@@ -845,12 +899,21 @@ partial def split (P : Problem) (y : Expr) (isRec : Bool) : M Expr := do
             let n := (← x.fvarId!.getDecl).userName
             unless n.hasMacroScopes do renames := renames.push (n, app x)
           renames := renames ++ st.renames.map fun (n, e) => (n, app e)
-          let rec' := P.rec?.map fun r =>
+          let rec' ← P.rec?.mapM fun r => do
             if isRec then
-              { r with done := true, genPos, ixPos,
-                       ihs := s.ihFields.zip ihs |>.map fun (j, ih) => (app δ[j]!, app ih) }
+              let ihs' := (s.ihFields.zip ihs).map fun (j, ih) => (app δ[j]!, app ih)
+              return ({ r with done := true, genPos, ixPos, ihs := ihs' } : RecInfo)
             else
-              { r with ihs := r.ihs.map fun (a, b) => (app a, app b) }
+              let mut new := #[]
+              if r.cov then
+                -- the table of `y` gives the entries of its recursive fields
+                for (a, pair) in r.ihs do
+                  unless a == y do continue
+                  let mut tbl ← mkProdProj false (app pair)
+                  for j in s.ihFields do
+                    new := new.push (app δ[j]!, ← mkProdProj true tbl)
+                    tbl ← mkProdProj false tbl
+              return ({ r with ihs := r.ihs.map (fun (a, b) => (app a, app b)) ++ new } : RecInfo)
           let P' : Problem := {
             lhs := P.lhs.map app, goal := app P.goal, pos, renames,
             subst := P.subst.map fun (a, v) => (a, app v)
@@ -942,7 +1005,76 @@ partial def split (P : Problem) (y : Expr) (isRec : Bool) : M Expr := do
     minors := minors.push minor
     recType := b.instantiate1 minor
   let refls ← terms.mapM fun t => (mkReflPath t : MetaM Expr)
-  return mkAppN (mkConst recVal.name recLevels) (ps ++ #[motive] ++ minors ++ ixs ++ #[y] ++ refls ++ toGen)
+  let r := mkAppN (mkConst recVal.name recLevels) (ps ++ #[recMotive] ++ minors ++ ixs ++ #[y])
+  let r ← if cov then mkProdProj true r else pure r
+  return mkAppN r (refls ++ toGen)
+
+/-- The table `(e₁, (e₂, … PUnit.unit))` of type `chainTy` (a `Below` type). -/
+partial def mkTable (chainTy : Expr) (ihs : List Expr) : MetaM Expr := do
+  let T ← whnf chainTy
+  match ihs with
+  | [] =>
+    let .const ``PUnit [l] := T | throwError "unexpected memo table type{indentExpr T}"
+    return mkConst ``PUnit.unit [l]
+  | ih :: rest =>
+    unless T.isAppOfArity ``Prod 2 do throwError "unexpected memo table type{indentExpr T}"
+    let .const _ us := T.getAppFn | unreachable!
+    return mkApp4 (mkConst ``Prod.mk us) (T.getArg! 0) (T.getArg! 1) ih (← mkTable (T.getArg! 1) rest)
+
+/--
+`Below ixs y` for the motive `motive` (in `Type w`), by `T.rec` into `Type w'`: for `c δ` the product
+of `motive (field) × Below (field)` over the recursive fields (`Π a⃗, …` for function-typed fields),
+ending with `PUnit`. Returns the function `fun ixs y => Below ixs y` and `w'`.
+-/
+partial def mkBelow (indVal : InductiveVal) (recVal : RecursorVal) (us : List Level) (ps : Array Expr)
+    (motive : Expr) (w : Level) (shapes : Array MinorShape) : MetaM (Expr × Level) := do
+  let np := indVal.numParams
+  -- `w'`: at least `w` and the levels of the domains of function-typed recursive fields
+  let mut wMax := w
+  for s in shapes do
+    let cty ← instantiateForall ((← getConstInfoCtor s.ctor).type.instantiateLevelParams
+      indVal.levelParams us) ps
+    wMax ← forallTelescope cty fun xs _ => do
+      let mut l := wMax
+      for j in s.ihFields do
+        l ← forallTelescopeReducing (← inferType xs[j]!) fun as _ => do
+          let mut l := l
+          for a in as do l := mkLevelMax l (← typeLevel (← inferType a))
+          return l
+      return l
+  let w' := wMax.normalize
+  let indTy ← instantiateForall (indVal.type.instantiateLevelParams indVal.levelParams us) ps
+  let T := mkAppN (mkConst indVal.name us) ps
+  let belowMotive ← forallBoundedTelescope indTy indVal.numIndices fun ixs' _ =>
+    withLocalDeclD `x (mkAppN T ixs') fun y' => mkLambdaFVars (ixs'.push y') (mkSort (mkLevelSucc w'))
+  let recLevels := mkLevelSucc w' :: us
+  let mut recType ← instantiateForall (recVal.type.instantiateLevelParams recVal.levelParams recLevels)
+    (ps.push belowMotive)
+  let mut minors := #[]
+  for s in shapes do
+    let .forallE _ mt b _ := recType | throwError "unexpected recursor type"
+    let minor ← forallBoundedTelescope mt s.numBinders fun bs _ => do
+      let δ := bs.extract 0 s.numData
+      let ihs := bs.extract s.numData (s.numData + s.ihFields.size)
+      let mut entries := #[]
+      for (j, ih) in s.ihFields.zip ihs do
+        let e ← forallTelescopeReducing (← inferType δ[j]!) fun as body => do
+          let body ← whnf body
+          let ixsJ := body.getAppArgs.extract np body.getAppNumArgs
+          let m := (mkAppN motive (ixsJ.push (mkAppN δ[j]! as))).headBeta
+          mkForallFVars as (← mkProdType m (mkAppN ih as))
+        entries := entries.push e
+      let mut chain := mkConst ``PUnit [w']
+      for e in entries.reverse do
+        chain := mkApp2 (mkConst ``Prod [← typeLevel e, w']) e chain
+      mkLambdaFVars bs chain
+    minors := minors.push minor
+    recType := b.instantiate1 minor
+  let bf ← forallBoundedTelescope indTy indVal.numIndices fun ixs' _ =>
+    withLocalDeclD `x (mkAppN T ixs') fun y' => do
+      mkLambdaFVars (ixs'.push y')
+        (mkAppN (mkConst recVal.name recLevels) (ps ++ #[belowMotive] ++ minors ++ ixs' ++ #[y']))
+  return (bf, w')
 
 /--
 The unifier for the index equations `t ≡ u` (proofs `e`) of a case, in the style of [CAgda]
@@ -1142,17 +1274,19 @@ def elabCubicalMatchCore (discrs : Array Syntax) (alts : Array Syntax) (expected
       if alts.any (mentionsName fnName ·[3]) then
         let s ← saveState
         let mut errs : Array Exception := #[]
-        for h : k in [0:args.size] do
-          unless xs.contains args[k] do continue
-          unless (← inductiveOf? (← inferType args[k])).isSome do continue
-          try
-            let e ← run (some { fn, args, pos := k })
-            return mkMData (KVMap.empty.insert recMatchKey (DataValue.ofNat args.size)) e
-          catch ex =>
-            if isRecErr ex then
-              errs := errs.push ex
-              s.restore
-            else throw ex
+        -- primitive recursion (straight to `T.rec`) first, then course-of-values recursion
+        for cov in [false, true] do
+          for h : k in [0:args.size] do
+            unless xs.contains args[k] do continue
+            unless (← inductiveOf? (← inferType args[k])).isSome do continue
+            try
+              let e ← run (some { fn, args, pos := k, cov })
+              return mkMData (KVMap.empty.insert recMatchKey (DataValue.ofNat args.size)) e
+            catch ex =>
+              if isRecErr ex then
+                if cov then errs := errs.push ex
+                s.restore
+              else throw ex
         let e ← run none
         if e.containsFVar fn.fvarId! then
           if let some ex := errs[0]? then throw ex

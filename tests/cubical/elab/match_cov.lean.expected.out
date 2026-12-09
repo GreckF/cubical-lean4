@@ -1,0 +1,30 @@
+55
+4
+def half : Nat → Nat :=
+fun x =>
+  (Nat.rec { fst := Nat.zero, snd := PUnit.unit }
+      (fun n n_ih =>
+        {
+          fst :=
+            Nat.rec (motive := fun x => Prod Nat (Nat.rec PUnit (fun n n_ih => Prod (Prod Nat n_ih) PUnit) x) → Nat)
+              (fun n_ih => Nat.zero) (fun n n_ih n_ih_1 => n_ih_1.snd.fst.fst.succ) n n_ih,
+          snd := { fst := n_ih, snd := PUnit.unit } })
+      x).fst
+def double : Nat → Nat :=
+fun x => Nat.rec Nat.zero (fun n n_ih => n_ih.succ.succ) x
+5
+1
+List.cons { fst := Nat.zero, snd := 1 } List.nil
+match_cov.lean:73:2: error: structural recursion on argument 1: the argument
+  n.succ.succ
+of the recursive call
+  bad n.succ.succ
+is not a structural subterm of the recursive argument
+match_cov.lean:78:2: error: structural recursion on argument 1: the argument
+  m.succ
+of the recursive call
+  ack m.succ n
+is not a structural subterm of the recursive argument
+match_cov.lean:93:2: error: structural recursion on
+  x✝
+of the higher inductive type `Tr`: only primitive recursion (recursive calls on the fields of the constructor) is supported, course-of-values recursion would need a memo table defined on the path constructors, agreeing with the tables of the point constructors on the boundary

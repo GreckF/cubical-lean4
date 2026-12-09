@@ -448,8 +448,26 @@ Sect. 4.3 directly as a term:
    field) become `ih`, `ih a⃗`, `PathP.app ih r` applied to the generalised arguments; the remaining
    arguments must be unchanged. The result is marked with `mdata`, and `addPreDefinitions` checks
    (hook `Lean.Elab.cubicalCheckPreDefValue`) that a marked `match` is the whole body of its
-   definition. Only primitive recursion on one argument is supported (no `below`/course-of-values
-   recursion, no mutual recursion, no well-founded recursion).
+   definition. Each argument is first tried with *primitive* recursion (straight to `T.rec`, as
+   above: canonical and cheapest); only if no argument works, with *course-of-values* recursion:
+   the split on the recursive argument uses `T.rec` with motive
+   `fun ixs y => Prod (Mot ixs y) (Below ixs y)` where `Mot` is the motive above and
+   `Below ixs y : Type w'` is defined inline by `T.rec` into the universe (no `Prop`): for `c δ` it
+   is the product `(Mot f × Below f) × … × PUnit` over the recursive fields `f` (`Π a⃗, …` for
+   function-typed fields; `w'` is the maximum of `w` and their domains' levels). The minor premise
+   returns `(clause tree, (ih₁, (ih₂, … PUnit.unit)))`, and the split is `Prod.fst (T.rec …)`. Every
+   structural subterm has an entry: the recursive fields get the inductive hypotheses (pairs); when
+   a later split refines a subterm `s` with an entry `p` into `c δ`, the type of `p` reduces to
+   `Mot (c δ) × Below (c δ)` (the entry is generalised by the split) and the fields of `c δ` get the
+   projections of `Prod.snd p`. A recursive call whose recursive argument is (definitionally) an
+   entry's subterm becomes `Prod.fst entry`. Since everything is `T.rec` on constructors, functions
+   still compute (`#reduce fib 10` gives `55`). Course-of-values recursion is not supported for
+   higher inductive types: the memo table would have to be defined on the path constructors as a
+   *type* agreeing on the boundary with the tables of the point cases (`Below (c δ i)` must restrict
+   to `Below (uᴰ)`), which in general needs a composition in the universe (Glue) rather than a
+   product; the clause compiler reports an error for them (primitive recursion on HITs works).
+   No mutual recursion, no well-founded recursion (e.g. Ackermann needs a lexicographic order and
+   is rejected, as structural recursion in Lean would).
 5. Inductive families: index unification is **definitional first, path-based for the rest**.
    Each index of the scrutinee is viewed as a pattern: variables (distinct, not occurring in the
    parameters) and constructor applications of index types without indices and path constructors

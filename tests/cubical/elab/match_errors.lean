@@ -45,10 +45,10 @@ def redundant : Bool → Bool
   | _ => .false
   | .false => .true
 
--- not structurally recursive
+-- not structurally recursive (`k` would be fine: course-of-values recursion)
 def notStructural : Nat → Nat
   | .zero => .zero
-  | .succ (.succ k) => notStructural k
+  | .succ (.succ k) => notStructural (.succ (.succ (.succ k)))
   | .succ .zero => .zero
 
 -- the recursive `match` must be the body of the definition

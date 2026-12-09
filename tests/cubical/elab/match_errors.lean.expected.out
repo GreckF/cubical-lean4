@@ -29,10 +29,10 @@ match_errors.lean:40:2: error: missing cases:
   S1.loop i✝
 match_errors.lean:46:2: error: redundant alternative
 match_errors.lean:50:2: error: structural recursion on argument 1: the argument
-  k
+  k.succ.succ.succ
 of the recursive call
-  notStructural k
-is not a recursive field of the split
+  notStructural k.succ.succ.succ
+is not a structural subterm of the recursive argument
 match_errors.lean:55:4: error: structural recursion in cubical mode: the recursive `match` must be the whole body of the definition (use equations `| pat => rhs` or `:= match x with …`)
 match_errors.lean:65:2: error: structural recursion on
   x✝
