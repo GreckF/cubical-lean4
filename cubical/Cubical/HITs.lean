@@ -8,6 +8,7 @@ import Cubical.Glue
 import Cubical.HITs.Interval
 import Cubical.HITs.S1.Base
 import Cubical.HITs.Susp
+import Cubical.HITs.Susp.Properties
 import Cubical.HITs.Sn
 import Cubical.HITs.Torus
 import Cubical.HITs.Pushout
