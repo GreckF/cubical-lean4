@@ -9,7 +9,7 @@
 >
 > **免责声明：** 本项目为娱乐目的的纯 vibe 项目，请不要以任何方式认真看待。本人并不赞成在这个领域的不负责任 vibe coding。本项目仅供娱乐。
 
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/GreckF/lean4?quickstart=1)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/GreckF/lean4/tree/main?quickstart=1)
 
 ---
 
