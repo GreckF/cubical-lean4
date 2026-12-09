@@ -1,0 +1,29 @@
+List.cons 3 (List.cons 2 (List.cons 1 List.nil))
+6
+6
+Option.some 2
+List.cons 2 List.nil
+List.cons { fst := 1, snd := Bool.false }
+  (List.cons { fst := 2, snd := Bool.true } (List.cons { fst := 3, snd := Bool.false } List.nil))
+Bool.true
+Bool.false
+PathP.lam fun i => List.cons Nat.zero.succ (List.cons Nat.zero.succ.succ (List.cons Nat.zero.succ.succ.succ List.nil))
+Option.some 3
+Bool.false
+PathP.lam fun j => Nat.zero.succ.succ.succ
+4
+2
+Bool.true
+Bool.false
+3
+List.cons 2 (List.cons 3 (List.cons 4 List.nil))
+List.cons 1 (List.cons 2 (List.cons 3 (List.cons 1 (List.cons 2 (List.cons 3 List.nil)))))
+List.cons Nat.zero (List.cons 1 (List.cons 2 (List.cons 3 List.nil)))
+2
+PathP.lam fun _i => Vec.cons 1 (Vec.cons 2 (Vec.cons 3 Vec.nil))
+data_containers.lean:51:40: error: Type mismatch
+  refl ?m.6
+has type
+  PathP (fun _ => ?m.5) ?m.6 ?m.6
+but is expected to have type
+  PathP (fun _ => Nat) (v3.lookup Fin.zero) 2

@@ -5,6 +5,7 @@ Authors: Claude
 -/
 prelude
 import Cubical.Data.Nat.Base
+import Cubical.Foundations.SigmaPath
 
 /-!
 # Order on the natural numbers
@@ -22,6 +23,10 @@ def le (m n : Nat) : Type := Sigma (fun (k : Nat) => add k m ≡ n)
 
 /-- `m < n`. -/
 def lt (m n : Nat) : Type := le (succ m) n
+
+/-- The witness of `m ≤ n` is unique: `le m n` is a proposition. -/
+def isProp_le {m n : Nat} : isProp (le m n) := fun x y =>
+  sigmaEqProp (fun k => isSetNat (add k m) n) (add_right_cancel m (trans x.snd (sym y.snd)))
 
 def zero_le (n : Nat) : le zero n := Sigma.mk n (refl n)
 

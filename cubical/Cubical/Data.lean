@@ -17,5 +17,9 @@ import Cubical.Data.ULift
 import Cubical.Data.Sum
 import Cubical.Data.Prod
 import Cubical.Data.Sigma
+import Cubical.Data.Option
+import Cubical.Data.List
+import Cubical.Data.Fin
+import Cubical.Data.Vec
 
 /-! Aggregator for `Cubical.Data.*`: import every module of this part of the library here. -/
