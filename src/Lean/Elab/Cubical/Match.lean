@@ -802,19 +802,28 @@ partial def split (P : Problem) (y : Expr) (isRec : Bool) : M Expr := do
   let w := w0.normalize
   -- motive
   let indTy ← instantiateForall (indVal.type.instantiateLevelParams indVal.levelParams us) ps
+  let needY := body0.containsFVar y.fvarId!
   let motive ← forallBoundedTelescope indTy indVal.numIndices fun ixs' _ => do
     withLocalDeclD `x (mkAppN (mkConst indName us) (ps ++ ixs')) fun y' => do
-      let rec go (k : Nat) (acc eqs : Array (Expr × Expr)) : MetaM Expr := do
+      -- `cur`: the current versions of the remaining indices and of the scrutinee
+      let rec go (k : Nat) (acc eqs : Array (Expr × Expr)) (cur : Array Expr) : MetaM Expr := do
         if h : k < ixPats.size then
-          mkIxCase w ixs'[k]! ixPats[k] fun b e => go (k + 1) (acc ++ b) (eqs ++ e)
+          -- generalise over the later indices whose types depend on this one, and over the
+          -- scrutinee if the goal depends on it
+          let rest := cur.extract 1
+          let keepIx ← (rest.extract 0 (rest.size - 1)).mapM fun x => do
+            return (← inferType x).containsFVar cur[0]!.fvarId!
+          let keep := keepIx.push (needY || keepIx.any id)
+          mkIxCaseSel w cur[0]! ixPats[k] rest keep fun b e cur' =>
+            go (k + 1) (acc ++ b) (eqs ++ e) cur'
         else
-          let σ := acc.push (y, y')
+          let σ := acc.push (y, cur[0]!)
           let app (e : Expr) := e.replaceFVars (σ.map (·.1)) (σ.map (·.2))
           let mut body := app body0
           for (t, ix) in eqs.reverse do
             body := mkForall `e .default (← mkPathTy (app t) ix) body
           return body
-      mkLambdaFVars (ixs'.push y') (← go 0 #[] #[])
+      mkLambdaFVars (ixs'.push y') (← go 0 #[] #[] (ixs'.push y'))
   -- recursion
   let mut genPos := #[]
   let mut ixPos := #[]

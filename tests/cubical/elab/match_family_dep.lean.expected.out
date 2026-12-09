@@ -1,0 +1,2 @@
+PathP.lam fun _i => Fin.zero.succ
+PathP.lam fun _i => Vec.cons Nat.zero Vec.nil

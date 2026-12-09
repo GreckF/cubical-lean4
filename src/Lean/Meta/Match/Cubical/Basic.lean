@@ -191,16 +191,21 @@ def unifyIxs (pats : Array IxPat) (ts : Array Expr) : MetaM IxUnify := do
     | r => return r
   return .ok bs es
 
+mutual
 /--
-`IxCase w ix pat k`: the type (in `Type w`) obtained by case analysis on `ix` following `pat`, with
-`PUnit` for the constructors that do not match. `k` receives the bindings of the pattern variables
-and the equations `(t, ixᵢ)` of the `term` patterns, in the order of `IxPat.terms`.
+`IxCase w ix pat deps k`: the type (in `Type w`) obtained by case analysis on the free variable `ix`
+following `pat`, with `PUnit` for the constructors that do not match. `k` receives the bindings of
+the pattern variables, the equations `(t, ixᵢ)` of the `term` patterns (in the order of
+`IxPat.terms`) and the variables replacing `deps`: the free variables whose types may mention `ix`
+(later indices, the scrutinee). The case analysis is generalised over them (its motive is
+`fun t => Π deps[ix := t] → Type w`, applied to `deps`), so that in each case they have the refined
+types.
 -/
-partial def mkIxCase (w : Level) (ix : Expr) (pat : IxPat)
-    (k : Array (Expr × Expr) → Array (Expr × Expr) → MetaM Expr) : MetaM Expr := do
+partial def mkIxCase (w : Level) (ix : Expr) (pat : IxPat) (deps : Array Expr)
+    (k : Array (Expr × Expr) → Array (Expr × Expr) → Array Expr → MetaM Expr) : MetaM Expr := do
   match pat with
-  | .var x => k #[(x, ix)] #[]
-  | .term t => k #[] #[(t, ix)]
+  | .var x => k #[(x, ix)] #[] deps
+  | .term t => k #[] #[(t, ix)] deps
   | .ctor c fs =>
     let ctorVal ← getConstInfoCtor c
     let indVal ← getConstInfoInduct ctorVal.induct
@@ -210,25 +215,56 @@ partial def mkIxCase (w : Level) (ix : Expr) (pat : IxPat)
     let recVal ← getConstInfoRec (mkRecName indVal.name)
     let shapes ← getMinorShapes indVal.name
     let tw := mkSort (mkLevelSucc w)
-    let motive ← withLocalDeclD `t ixType fun t => mkLambdaFVars #[t] tw
+    let depsTy ← mkForallFVars deps tw
+    let motive ← withLocalDeclD `t ixType fun t => mkLambdaFVars #[t] (depsTy.replaceFVar ix t)
     let mut recType ← instantiateForall recVal.type (ps.push motive)
     let mut minors := #[]
     for s in shapes do
       let .forallE _ mt b _ := recType | throwError "unexpected recursor type"
-      let minor ← forallBoundedTelescope mt s.numBinders fun xs _ => do
+      let mt ← Core.betaReduce mt
+      let minor ← forallBoundedTelescope mt (s.numBinders + deps.size) fun xs _ => do
         if s.ctor == c then
           let fields := xs[*...s.numFields].toArray
-          let rec go (j : Nat) (acc eqs : Array (Expr × Expr)) : MetaM Expr := do
+          let deps' := xs.extract s.numBinders xs.size
+          -- the later fields of the constructor may depend on the earlier ones
+          let rec go (j : Nat) (acc eqs : Array (Expr × Expr)) (cur : Array Expr) : MetaM Expr := do
             if h : j < fs.size then
-              mkIxCase w fields[j]! fs[j] fun b e => go (j + 1) (acc ++ b) (eqs ++ e)
+              -- later fields only if their types depend on this one
+              let rest := cur.extract 1
+              let nf := rest.size - deps.size
+              let keep ← (List.range rest.size).toArray.mapM fun i => do
+                if i < nf then return (← inferType rest[i]!).containsFVar cur[0]!.fvarId!
+                else return true
+              mkIxCaseSel w cur[0]! fs[j] rest keep fun b e cur' =>
+                go (j + 1) (acc ++ b) (eqs ++ e) cur'
             else
-              k acc eqs
-          mkLambdaFVars xs (← go 0 #[] #[])
+              k acc eqs (cur.extract (cur.size - deps.size) cur.size)
+          mkLambdaFVars xs (← go 0 #[] #[] (fields ++ deps'))
         else
           mkLambdaFVars xs (mkConst ``PUnit [w])
       minors := minors.push minor
       recType := b.instantiate1 minor
-    return mkAppN (mkConst recVal.name (mkLevelSucc w :: us)) (ps ++ #[motive] ++ minors ++ #[ix])
+    return mkAppN (mkConst recVal.name (mkLevelSucc w :: us)) (ps ++ #[motive] ++ minors ++ #[ix] ++ deps)
+
+/--
+`mkIxCase` generalised over the elements of `cur` selected by `keep` only; `k` receives `cur` with the
+selected elements replaced.
+-/
+partial def mkIxCaseSel (w : Level) (ix : Expr) (pat : IxPat) (cur : Array Expr) (keep : Array Bool)
+    (k : Array (Expr × Expr) → Array (Expr × Expr) → Array Expr → MetaM Expr) : MetaM Expr := do
+  let sel := (cur.zip keep).filterMap fun (x, b) => if b then some x else none
+  mkIxCase w ix pat sel fun b e sel' => do
+    let mut out := #[]
+    let mut j := 0
+    for h : i in [0:cur.size] do
+      if keep[i]! then
+        out := out.push sel'[j]!
+        j := j + 1
+      else
+        out := out.push cur[i]
+    k b e out
+
+end
 
 /-! ## `casesOn` for higher inductive types -/
 
