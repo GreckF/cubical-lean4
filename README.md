@@ -48,6 +48,8 @@ builds the library. Then open `playground/Hello.lean` and play.
 
 ### Build it yourself
 
+The full guide — including a ~2-minute install of the prebuilt toolchain on Linux x86_64, editor setup and troubleshooting — is in [doc/cubical/INSTALL.md](doc/cubical/INSTALL.md). The short version:
+
 You need `cmake`, a C/C++ compiler, `libgmp-dev` and `libuv1-dev`. Grab a coffee — the first build
 compiles Lean twice (stage0, then stage1) and takes a few hours on a laptop.
 
@@ -186,6 +188,8 @@ Goguen–McBride–McKinna (eliminating pattern matching). The library is modell
 点上面的 **Open in GitHub Codespaces** 按钮。第一次启动要几分钟：它会下载预编译好的工具链（不用编几个小时）、装上 Lean 的 VS Code 插件、编译标准库。然后打开 `playground/Hello.lean` 就可以玩了。
 
 ### 自己编译
+
+完整的安装指南（包括 Linux x86_64 上约 2 分钟装好预编译工具链的方法、编辑器设置和常见问题）在 [doc/cubical/INSTALL.md](doc/cubical/INSTALL.md#中文)。简短版：
 
 需要 `cmake`、C/C++ 编译器、`libgmp-dev` 和 `libuv1-dev`。泡杯茶吧：第一次构建要把 Lean 编两遍（stage0 再 stage1），在笔记本上要好几个小时。
 
