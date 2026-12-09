@@ -13,9 +13,9 @@ import Lean.Cubical.Kernel
 # Cubical reduction in `Meta`
 
 The structural rules of DESIGN Sect. 2.4 (`outS`/`inS`, `PathP.app`/`PathP.lam`, path endpoints,
-`sys`, `coe r r`, `hcom r r`, `hcom` with `φ = ⊤`) are implemented here, so that they also work on
-terms with metavariables. Everything else (type-directed Kan operations, higher inductive types,
-Glue) is delegated to the kernel reducer (`Lean.Kernel.cubicalWhnfCoreStep`).
+`sys`, `coe r r`, `hcom r r`, `hcom` with `φ = ⊤`) and the rules of `Glue`/`glue`/`unglue`/`box`/`cap`
+(Sect. 5.2) are implemented here, so that they also work on terms with metavariables. Everything else (type-directed Kan operations, higher inductive types,
+the Kan operations of Glue types) is delegated to the kernel reducer (`Lean.Kernel.cubicalWhnfCoreStep`).
 -/
 
 public section
@@ -37,6 +37,53 @@ def kernelStep? (e : Expr) : MetaM (Option Expr) := do
 /-- `f a₁ … aₙ` applied to the extra arguments `args[n:]`. -/
 private def withExtra (r : Expr) (args : Array Expr) (n : Nat) : Expr :=
   mkAppRange r n args.size args
+
+/-- `n` is a constant installed by `init_cubical_glue` (an axiom: users cannot add axioms). -/
+def isInstalledGluePrim (n : Name) : MetaM Bool := do
+  unless isGluePrimName n do return false
+  return (← getEnv).find? n |>.any (·.isAxiom)
+
+/-- `fun o => coe (fun k => B k o) s r (b o)`: the boundary of `box b a` (DESIGN 5.2). -/
+private def boxBoundary (u : Level) (r s φ B b : Expr) : Expr :=
+  let line := mkLambda `k .default mkI (mkApp2 B (mkBVar 0) (mkBVar 1))
+  mkLambda `o .default (mkIsOne φ) (mkCoe u line s r (mkApp b (mkBVar 0)))
+
+/-- `outS a` for the base `a` of `box {r s φ B A} b a`, at type `outS A`. -/
+private def boxBase (u : Level) (args : Array Expr) : Expr :=
+  let (r, s, φ, B, A, b, a) := (args[0]!, args[1]!, args[2]!, args[3]!, args[4]!, args[5]!, args[6]!)
+  let Ab := mkOutS u.succ (mkSort u.succ) φ (mkApp B r).headBeta A
+  mkOutS u Ab φ (boxBoundary u r s φ B b) a
+
+/-- Glue and `box`/`cap` rules (DESIGN 5.2), also on terms with metavariables. -/
+private def glueStep? (n : Name) (u : Level) (args : Array Expr) : MetaM (Option Expr) := do
+  let one := mkIsOneOne
+  if n == GlueName && args.size ≥ 4 then
+    if ← isTop args[1]! then return some (withExtra (mkApp args[2]! one).headBeta args 4)
+  else if n == glueName && args.size ≥ 6 then
+    if ← isTop args[1]! then return some (withExtra (mkApp args[4]! one).headBeta args 6)
+  else if n == unglueName && args.size ≥ 5 then
+    let x ← whnf args[4]!
+    if x.isAppOfArity glueName 6 then
+      let g := x.getAppArgs
+      let p := mkLambda `o .default (mkIsOne g[1]!)
+        (mkApp (mkEquivToFun (mkApp g[3]! (mkBVar 0))) (mkApp g[4]! (mkBVar 0)))
+      return some (withExtra (mkOutS u g[0]! g[1]! p g[5]!) args 5)
+    if ← isTop args[1]! then
+      return some (withExtra (mkApp (mkEquivToFun (mkApp args[3]! one).headBeta) args[4]!) args 5)
+  else if n == boxName && args.size ≥ 7 then
+    if intervalEq (← whnfInterval args[0]!) (← whnfInterval args[1]!) then
+      return some (withExtra (boxBase u args) args 7)
+    if ← isTop args[2]! then return some (withExtra (mkApp args[5]! one).headBeta args 7)
+  else if n == capName && args.size ≥ 6 then
+    let x ← whnf args[5]!
+    if x.isAppOfArity boxName 7 then
+      return some (withExtra (boxBase u x.getAppArgs) args 6)
+    if intervalEq (← whnfInterval args[0]!) (← whnfInterval args[1]!) then
+      return some (withExtra args[5]! args 6)
+    if ← isTop args[2]! then
+      let line := mkLambda `k .default mkI (mkApp2 args[3]! (mkBVar 0) one)
+      return some (withExtra (mkCoe u line args[1]! args[0]! args[5]!) args 6)
+  return none
 
 /-- Lean-side structural rules; `none` if none applies. -/
 def structuralStep? (e : Expr) : MetaM (Option Expr) := do
@@ -81,6 +128,8 @@ def structuralStep? (e : Expr) : MetaM (Option Expr) := do
     if ← isTop args[1]! then
       return some (withExtra (mkApp args[4]! mkIsOneOne).headBeta args 6)
     return none
+  else if ← isInstalledGluePrim n then
+    glueStep? n (us.headD Level.zero) args
   else
     return none
 

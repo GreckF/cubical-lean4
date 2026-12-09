@@ -55,6 +55,16 @@ def PathPLamName := `Cubical.PathP.lam
 def PathPAppName := `Cubical.PathP.app
 def coeName := `Cubical.coe
 def hcomName := `Cubical.hcom
+/-! Installed by `init_cubical_glue` (DESIGN Sect. 5). -/
+def GlueName := `Cubical.Glue
+def glueName := `Cubical.glue
+def unglueName := `Cubical.unglue
+def boxName := `Cubical.box
+def capName := `Cubical.cap
+def EquivName := `Cubical.Equiv
+
+def isGluePrimName (n : Name) : Bool :=
+  n == GlueName || n == glueName || n == unglueName || n == boxName || n == capName
 
 def isCofibHeadName (n : Name) : Bool :=
   n == FEqName || n == FTopName || n == FBotName || n == FAndName || n == FOrName ||
@@ -85,6 +95,11 @@ def mkFForall (f : Expr) : Expr := mkApp (mkConst FForallName) f
 def mkIsOne (φ : Expr) : Expr := mkApp (mkConst IsOneName) φ
 def mkIsOneOne : Expr := mkConst IsOneOneName
 def mkSSet (u : Level) : Expr := mkConst SSetName [u]
+def mkUnglue (u : Level) (A φ T e x : Expr) : Expr := mkAppN (mkConst unglueName [u]) #[A, φ, T, e, x]
+def mkCap (u : Level) (r s φ B A x : Expr) : Expr := mkAppN (mkConst capName [u]) #[r, s, φ, B, A, x]
+def mkCoe (u : Level) (A r s a : Expr) : Expr := mkApp4 (mkConst coeName [u]) A r s a
+/-- `(e : Equiv T A).toFun` as a projection -/
+def mkEquivToFun (e : Expr) : Expr := .proj EquivName 0 e
 
 /-- `@Cubical.outS.{u} A φ p x` -/
 def mkOutS (u : Level) (A φ p x : Expr) : Expr := mkApp4 (mkConst outSName [u]) A φ p x

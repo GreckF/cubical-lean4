@@ -18,7 +18,12 @@ Rules of DESIGN Sect. 2.3/2.4 that are not reductions:
   substituting the clause's solution into both sides (restriction by substitution);
 * cofibrations are compared up to mutual entailment;
 * any two terms of type `IsOne φ` are equal;
-* eta for `Sub` (`x ≡ inS (outS x)`) and `PathP` (`p ≡ PathP.lam (fun i => PathP.app p i)`).
+* eta for `Sub` (`x ≡ inS (outS x)`) and `PathP` (`p ≡ PathP.lam (fun i => PathP.app p i)`);
+* eta for `Glue` (`x ≡ glue (fun _ => x) (inS (unglue x))`) and for formal compositions in the universe
+  (`x ≡ box (fun _ => x) (inS (cap x))`), DESIGN 5.2;
+* restriction by the `IsOne φ` hypotheses of the local context: the kernel checks the body of a
+  function out of `IsOne φ` under the restriction `φ`, so the elaborator compares terms under it too
+  (e.g. the body of a partial element against its expected type).
 -/
 
 public section
@@ -123,7 +128,7 @@ private def isCofibHead (e : Expr) : Bool :=
 private def isDefEqSubEta? (t s : Expr) : MetaM LBool := do
   let (t, s) := if t.isAppOfArity inSName 3 then (t, s) else (s, t)
   unless t.isAppOfArity inSName 3 do return .undef
-  if s.isAppOfArity inSName 3 then return .undef
+  if s.isAppOfArity inSName 3 || s.getAppFn.isMVar then return .undef
   let .const _ us := t.getAppFn | return .undef
   let args := t.getAppArgs
   let a := args[2]!
@@ -134,7 +139,7 @@ private def isDefEqSubEta? (t s : Expr) : MetaM LBool := do
 private def isDefEqPathEta? (t s : Expr) : MetaM LBool := do
   let (t, s) := if t.isAppOfArity PathPLamName 2 then (t, s) else (s, t)
   unless t.isAppOfArity PathPLamName 2 do return .undef
-  if s.isAppOfArity PathPLamName 2 then return .undef
+  if s.isAppOfArity PathPLamName 2 || s.getAppFn.isMVar then return .undef
   let .const _ us := t.getAppFn | return .undef
   let A := t.appFn!.appArg!
   let f := t.appArg!
@@ -155,6 +160,85 @@ private def retypeSortMVar (t s : Expr) : MetaM Unit := do
   let some sTy ← observing? (do whnfR (← inferType s)) | return
   if sTy.isConstOf SSetName || sTy.isAppOf SSetName then
     mvarId.setType sTy
+
+/-- `n` was installed by `init_cubical_glue` (an axiom: users cannot add axioms). -/
+private def isGluePrim (n : Name) : MetaM Bool := do
+  unless isGluePrimName n do return false
+  return (← getEnv).find? n |>.any (·.isAxiom)
+
+/-- `t` is `glue t' a` (6 arguments) or `box b a` (7 arguments). -/
+private def isGlueIntro (t : Expr) : MetaM Bool := do
+  let .const n _ := t.getAppFn | return false
+  if n == glueName then return t.getAppNumArgs == 6 && (← isGluePrim n)
+  if n == boxName then return t.getAppNumArgs == 7 && (← isGluePrim n)
+  return false
+
+/--
+Eta for `Glue` and formal compositions (DESIGN 5.2): `glue p a ≡ s` iff `unglue (glue p a) ≡ unglue s`
+and `p 1 ≡ s` under `φ` (resp. `cap`, `box`).
+-/
+private def isDefEqGlueEta? (t s : Expr) : MetaM LBool := do
+  let (t, s) ← if ← isGlueIntro t then pure (t, s) else pure (s, t)
+  unless ← isGlueIntro t do return .undef
+  -- unification assigns metavariables; eta would hide them behind `unglue`/`cap`
+  if s.getAppFn.isMVar then return .undef
+  let .const n us := t.getAppFn | return .undef
+  let u := us.headD Level.zero
+  let args := t.getAppArgs
+  if s.getAppFn.isConstOf n && s.getAppNumArgs == args.size then
+    let sargs := s.getAppArgs
+    if ← commitWhen ((List.range args.size).allM fun k => Meta.isExprDefEqAux args[k]! sargs[k]!) then
+      return .true
+  let (φ, p, elim) :=
+    if n == glueName then
+      (args[1]!, args[4]!, fun x => mkUnglue u args[0]! args[1]! args[2]! args[3]! x)
+    else
+      (args[2]!, args[5]!, fun x => mkCap u args[0]! args[1]! args[2]! args[3]! args[4]! x)
+  -- an introduction that reduces (`φ = ⊤`, or `r = s` for `box`) is left to `whnf`
+  let some d ← toDNF φ | return .undef
+  if d.isTop then return .undef
+  if n == boxName && intervalEq (← whnfInterval args[0]!) (← whnfInterval args[1]!) then return .undef
+  unless ← Meta.isExprDefEqAux (elim t) (elim s) do return .false
+  let pt := (mkApp p mkIsOneOne).headBeta
+  for c in d do
+    unless ← withNewMCtxDepth (Meta.isExprDefEqAux (restrictTo c pt) (restrictTo c s)) do
+      return .false
+  return .true
+
+/--
+Comparison under the conjunction of the `IsOne φ` hypotheses of the local context that mention a free
+variable of `t` or `s`, by substitution. Applies only if the substitution changes `t` or `s`, so it does
+not fire again on the substituted terms. With a single clause the substitution is exactly the
+restriction (metavariables may be assigned); with several clauses, only terms without metavariables are
+compared, clause by clause.
+-/
+private def isDefEqAmbient? (t s : Expr) : MetaM LBool := do
+  if !t.hasFVar && !s.hasFVar then return .undef
+  let mut φs := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    -- cheap test first: binder types are often metavariables assigned to `IsOne φ`
+    unless d.type.isAppOfArity IsOneName 1 || d.type.isMVar do continue
+    let ty ← instantiateMVars d.type
+    unless ty.isAppOfArity IsOneName 1 do continue
+    let φ := ty.appArg!
+    if φ.hasMVar then continue
+    if φ.hasAnyFVar (fun v => t.containsFVar v || s.containsFVar v) then
+      φs := φs.push φ
+  if φs.isEmpty then return .undef
+  let some d ← toDNF (φs.foldl (init := mkFTop) mkFAnd) | return .undef
+  if d.isTop then return .undef
+  if d.isBot then return .true
+  let restricted := d.map fun c => (restrictTo c t, restrictTo c s)
+  if restricted.all fun (t', s') => t' == t && s' == s then return .undef
+  if let #[(t', s')] := restricted then
+    return Bool.toLBool (← Meta.isExprDefEqAux t' s')
+  let t ← instantiateMVars t
+  let s ← instantiateMVars s
+  if t.hasMVar || s.hasMVar then return .undef
+  for (t', s') in restricted do
+    unless ← Meta.isExprDefEqAux t' s' do return .false
+  return .true
 
 set_option compiler.ignoreBorrowAnnotation true in
 /-- Implementation of `Lean.Meta.cubicalIsDefEq?`. -/
@@ -185,6 +269,9 @@ def isDefEqImpl (t s : Expr) : MetaM LBool := do
   if t.isAppOf PathPLamName || s.isAppOf PathPLamName then
     let r ← isDefEqPathEta? t s
     if r != .undef then return r
-  return .undef
+  if t.isAppOf glueName || s.isAppOf glueName || t.isAppOf boxName || s.isAppOf boxName then
+    let r ← isDefEqGlueEta? t s
+    if r != .undef then return r
+  isDefEqAmbient? t s
 
 end Lean.Meta.Cubical

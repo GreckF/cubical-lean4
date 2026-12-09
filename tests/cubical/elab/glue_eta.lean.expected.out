@@ -1,0 +1,28 @@
+glue_eta.lean:32:66: error: Type mismatch
+  refl x
+has type
+  PathP (fun _ => G e i) x x
+but is expected to have type
+  PathP (fun _ => G e i) x (glue (fun x => y) (inS (unglue y)))
+glue_eta.lean:34:52: error: Application type mismatch: The argument
+  inS a
+has type
+  Sub A ?m.9 fun o => a
+but is expected to have type
+  Sub A (F.eq i i0) fun o => e.1 x
+in the application
+  glue (fun x_1 => x) (inS a)
+glue_eta.lean:55:69: error: Type mismatch
+  refl x
+has type
+  PathP (fun _ => H j) x x
+but is expected to have type
+  PathP (fun _ => H j) x (box (fun x => y) (inS (cap y)))
+glue_eta.lean:57:58: error: Application type mismatch: The argument
+  inS a
+has type
+  Sub A ?m.8 fun o => a
+but is expected to have type
+  Sub (outS (inS A)) ((F.eq j i0).or (F.eq j i1)) fun o => coe (fun i => A) i1 i0 x
+in the application
+  box (fun x_1 => x) (inS a)
