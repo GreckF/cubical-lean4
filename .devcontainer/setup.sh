@@ -4,11 +4,11 @@
 # cubical library. Rerunning it is harmless.
 set -euo pipefail
 
-TAG=${CUBICAL_TOOLCHAIN_TAG:-cubical-toolchain-v1}
+TAG=${CUBICAL_TOOLCHAIN_TAG:-cubical-v1}
 ASSET=cubical-lean-linux-x86_64.tar.gz
-URL=${CUBICAL_TOOLCHAIN_URL:-https://github.com/GreckF/lean4/releases/download/$TAG/$ASSET}
-# Fallback: the same tarball, split in two, on the `toolchain` branch.
-RAW=https://raw.githubusercontent.com/GreckF/lean4/toolchain
+URL=${CUBICAL_TOOLCHAIN_URL:-https://github.com/GreckF/cubical-lean4/releases/download/$TAG/lean-cubical-linux.tar.gz}
+# Fallback: the toolchain (without the bundled library), split in two, on the `toolchain` branch.
+RAW=https://raw.githubusercontent.com/GreckF/cubical-lean4/toolchain
 SHA256=574718e299c528563ea805a056be657c49923b80e9321b17ac94f31c43478578
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DEST=${CUBICAL_TOOLCHAIN_DIR:-$HOME/.cubical-lean}

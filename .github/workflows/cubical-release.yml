@@ -1,14 +1,14 @@
 name: Cubical toolchain release
 
 # Publishes a release that elan can install: a `lean-toolchain` file containing
-# `GreckF/lean4:<tag>` makes elan download `lean-cubical-linux.tar.gz` from it.
+# `GreckF/cubical-lean4:<tag>` makes elan download `lean-cubical-linux.tar.gz` from it.
 # The archive bundles the cubical library in `lib/lean`, so `import Cubical` needs no `LEAN_PATH`.
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (users write GreckF/lean4:<tag> in lean-toolchain)"
+        description: "Release tag (users write GreckF/cubical-lean4:<tag> in lean-toolchain)"
         required: true
         default: cubical-v1
       from_source:
@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
-          notes="Install with elan: put \`GreckF/lean4:$TAG\` in a \`lean-toolchain\` file. Linux x86_64 only; built from $GITHUB_SHA. See doc/cubical/INSTALL.md."
+          notes="Install with elan: put \`GreckF/cubical-lean4:$TAG\` in a \`lean-toolchain\` file. Linux x86_64 only; built from $GITHUB_SHA. See doc/cubical/INSTALL.md."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" lean-cubical-linux.tar.gz lean-cubical-linux.tar.gz.sha256 --clobber
           else

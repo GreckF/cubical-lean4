@@ -9,7 +9,7 @@
 >
 > **免责声明：** 本项目为娱乐目的的纯 vibe 项目，请不要以任何方式认真看待。本人并不赞成在这个领域的不负责任 vibe coding。本项目仅供娱乐。
 
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/GreckF/lean4/tree/main?quickstart=1)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/GreckF/cubical-lean4/tree/main?quickstart=1)
 
 ---
 
@@ -46,6 +46,10 @@ Click the **Open in GitHub Codespaces** button above. The first start takes a fe
 downloads a prebuilt toolchain (no multi-hour compile), installs the Lean VS Code extension and
 builds the library. Then open `playground/Hello.lean` and play.
 
+### Install with elan
+
+On Linux x86_64 you can skip all the building: put `GreckF/cubical-lean4:cubical-v1` in a file called `lean-toolchain`, and [elan](https://github.com/leanprover/elan) downloads the toolchain, cubical library included, the first time you run `lean` or open the folder in VS Code. Details are in [doc/cubical/INSTALL.md](doc/cubical/INSTALL.md).
+
 ### Build it yourself
 
 The full guide — including a ~2-minute install of the prebuilt toolchain on Linux x86_64, editor setup and troubleshooting — is in [doc/cubical/INSTALL.md](doc/cubical/INSTALL.md). The short version:
@@ -54,7 +58,7 @@ You need `cmake`, a C/C++ compiler, `libgmp-dev` and `libuv1-dev`. Grab a coffee
 compiles Lean twice (stage0, then stage1) and takes a few hours on a laptop.
 
 ```bash
-git clone https://github.com/GreckF/lean4.git
+git clone https://github.com/GreckF/cubical-lean4.git
 ```
 
 ```bash
@@ -187,6 +191,10 @@ Goguen–McBride–McKinna (eliminating pattern matching). The library is modell
 
 点上面的 **Open in GitHub Codespaces** 按钮。第一次启动要几分钟：它会下载预编译好的工具链（不用编几个小时）、装上 Lean 的 VS Code 插件、编译标准库。然后打开 `playground/Hello.lean` 就可以玩了。
 
+### 用 elan 安装
+
+在 Linux x86_64 上可以完全不用编译：建一个名叫 `lean-toolchain` 的文件，内容写 `GreckF/cubical-lean4:cubical-v1`。第一次运行 `lean` 或者用 VS Code 打开这个文件夹时，[elan](https://github.com/leanprover/elan) 会自动下载工具链，立方标准库也在里面。详见 [doc/cubical/INSTALL.md](doc/cubical/INSTALL.md#中文)。
+
 ### 自己编译
 
 完整的安装指南（包括 Linux x86_64 上约 2 分钟装好预编译工具链的方法、编辑器设置和常见问题）在 [doc/cubical/INSTALL.md](doc/cubical/INSTALL.md#中文)。简短版：
@@ -194,7 +202,7 @@ Goguen–McBride–McKinna (eliminating pattern matching). The library is modell
 需要 `cmake`、C/C++ 编译器、`libgmp-dev` 和 `libuv1-dev`。泡杯茶吧：第一次构建要把 Lean 编两遍（stage0 再 stage1），在笔记本上要好几个小时。
 
 ```bash
-git clone https://github.com/GreckF/lean4.git
+git clone https://github.com/GreckF/cubical-lean4.git
 ```
 
 ```bash

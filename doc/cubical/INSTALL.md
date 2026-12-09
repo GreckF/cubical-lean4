@@ -9,7 +9,52 @@
 
 ## English
 
-There are two ways to get a working `lean`:
+### The quick way: elan (Linux x86_64)
+
+If you just want to write cubical Lean, you don't need this repository at all.
+[elan](https://github.com/leanprover/elan), Lean's toolchain manager, can download our toolchain from
+the [GitHub release](https://github.com/GreckF/cubical-lean4/releases/tag/cubical-v1). That toolchain
+already contains the compiled cubical library, so `import Cubical` works without `LEAN_PATH`.
+
+1. Install elan (skip this step if you already have it):
+
+   ```bash
+   curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
+   ```
+
+   Open a new terminal afterwards, so that `~/.elan/bin` is on your `PATH`.
+2. Make a folder for your cubical files and tell elan which toolchain it uses:
+
+   ```bash
+   mkdir my-cubical && cd my-cubical && echo "GreckF/cubical-lean4:cubical-v1" > lean-toolchain
+   ```
+
+3. Write `Hello.lean` there:
+
+   ```lean
+   prelude
+   import Cubical
+
+   def myRefl {A : Type} (a : A) : a ≡ a := fun _ => a
+
+   #reduce Nat.add (Nat.succ Nat.zero) (Nat.succ Nat.zero)
+   ```
+
+4. Check it from the terminal with `lean Hello.lean` (the first run downloads the toolchain, about
+   80 MB), or open the folder in VS Code with the official **Lean 4** extension (`leanprover.lean4`).
+
+You also need the runtime libraries GMP and libuv: `sudo apt install libgmp10 libuv1` (on Ubuntu 24.04
+the package is called `libuv1t64`). macOS and other platforms have no prebuilt package yet: use
+Option B below.
+
+The library inside the release is a snapshot from when the release was built. A newer library comes
+with a new release tag: change `lean-toolchain` to the new tag and elan downloads it. Lake is not part
+of the toolchain, so this setup is for single files; see "Your own files and projects" below.
+
+### The full setup: a clone of this repository
+
+You need a clone if you want to read the library source, change the library, or work on the kernel.
+There are two ways to get a working `lean` for it:
 
 | | Prebuilt toolchain | Build from source |
 |---|---|---|
@@ -21,7 +66,7 @@ Either way you end up with three things:
 
 1. a `lean` binary from this fork (the cubical kernel lives inside it),
 2. the cubical library compiled to `.olean` files (`cubical/build/lib`),
-3. `LEAN_PATH` pointing at that library, so `import Cubical` works.
+3. `LEAN_PATH` pointing at that library, so `import Cubical` uses your copy of the library.
 
 ### Option A: prebuilt toolchain (Linux x86_64)
 
@@ -31,7 +76,7 @@ You need `git`, `curl`, `python3`, and the runtime libraries GMP and libuv
 **1. Get the sources** (you need them for the library):
 
 ```bash
-git clone https://github.com/GreckF/lean4.git cubical-lean
+git clone https://github.com/GreckF/cubical-lean4.git cubical-lean
 ```
 
 ```bash
@@ -52,11 +97,11 @@ If everything worked, the last lines are `55` and `==> ready: open playground/He
 Prefer to do it by hand? The toolchain is on the `toolchain` branch, split in two parts:
 
 ```bash
-curl -fLO https://raw.githubusercontent.com/GreckF/lean4/toolchain/cubical-lean-linux-x86_64.tar.gz.part00
+curl -fLO https://raw.githubusercontent.com/GreckF/cubical-lean4/toolchain/cubical-lean-linux-x86_64.tar.gz.part00
 ```
 
 ```bash
-curl -fLO https://raw.githubusercontent.com/GreckF/lean4/toolchain/cubical-lean-linux-x86_64.tar.gz.part01
+curl -fLO https://raw.githubusercontent.com/GreckF/cubical-lean4/toolchain/cubical-lean-linux-x86_64.tar.gz.part01
 ```
 
 ```bash
@@ -95,7 +140,7 @@ You need `cmake` (≥ 3.10), a C/C++ compiler (clang or gcc), `python3`, GMP and
 Then:
 
 ```bash
-git clone https://github.com/GreckF/lean4.git cubical-lean
+git clone https://github.com/GreckF/cubical-lean4.git cubical-lean
 ```
 
 ```bash
@@ -200,7 +245,43 @@ Delete `~/.cubical-lean` and the cloned repository, and run `elan toolchain unin
 
 ## 中文
 
-拿到一个能用的 `lean` 有两种办法：
+### 最快的办法：elan（Linux x86_64）
+
+如果你只是想写立方 Lean，完全不需要克隆这个仓库。Lean 的工具链管理器 [elan](https://github.com/leanprover/elan) 可以直接从 [GitHub Release](https://github.com/GreckF/cubical-lean4/releases/tag/cubical-v1) 下载我们的工具链。这个工具链里已经带了编译好的立方标准库，所以不用设 `LEAN_PATH`，`import Cubical` 就能用。
+
+1. 安装 elan（已经装过就跳过）：
+
+   ```bash
+   curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
+   ```
+
+   装完开一个新终端，让 `~/.elan/bin` 进到 `PATH` 里。
+2. 给你的立方文件建个文件夹，并告诉 elan 用哪个工具链：
+
+   ```bash
+   mkdir my-cubical && cd my-cubical && echo "GreckF/cubical-lean4:cubical-v1" > lean-toolchain
+   ```
+
+3. 在里面写一个 `Hello.lean`：
+
+   ```lean
+   prelude
+   import Cubical
+
+   def myRefl {A : Type} (a : A) : a ≡ a := fun _ => a
+
+   #reduce Nat.add (Nat.succ Nat.zero) (Nat.succ Nat.zero)
+   ```
+
+4. 在终端里用 `lean Hello.lean` 检查（第一次运行会下载工具链，大约 80 MB），或者用装了官方 **Lean 4** 扩展（`leanprover.lean4`）的 VS Code 打开这个文件夹。
+
+另外需要运行库 GMP 和 libuv：`sudo apt install libgmp10 libuv1`（Ubuntu 24.04 上这个包叫 `libuv1t64`）。macOS 和其他平台暂时没有预编译包，请用下面的方式 B。
+
+Release 里的标准库是发布那一刻的快照。新版的库会跟着新的 release tag 一起发布：把 `lean-toolchain` 改成新的 tag，elan 就会去下载。工具链里没有 Lake，所以这种方式适合写单个文件；多文件的做法见下面的“自己的文件和项目”。
+
+### 完整安装：克隆本仓库
+
+如果你想看标准库的源码、修改标准库或者折腾内核，就需要克隆仓库。这时有两种办法拿到能用的 `lean`：
 
 | | 预编译工具链 | 从源码编译 |
 |---|---|---|
@@ -212,7 +293,7 @@ Delete `~/.cubical-lean` and the cloned repository, and run `elan toolchain unin
 
 1. 这个分支的 `lean`（立方内核就在里面）；
 2. 编译成 `.olean` 的立方库（`cubical/build/lib`）；
-3. 指向这个库的 `LEAN_PATH`，这样 `import Cubical` 才能找到它。
+3. 指向这个库的 `LEAN_PATH`，这样 `import Cubical` 用的是你本地的这份库。
 
 ### 方式 A：预编译工具链（Linux x86_64）
 
@@ -221,7 +302,7 @@ Delete `~/.cubical-lean` and the cloned repository, and run `elan toolchain unin
 **1. 下载源码**（标准库在源码里）：
 
 ```bash
-git clone https://github.com/GreckF/lean4.git cubical-lean
+git clone https://github.com/GreckF/cubical-lean4.git cubical-lean
 ```
 
 ```bash
@@ -239,11 +320,11 @@ bash .devcontainer/setup.sh
 想手动装？工具链放在 `toolchain` 分支上，拆成了两部分：
 
 ```bash
-curl -fLO https://raw.githubusercontent.com/GreckF/lean4/toolchain/cubical-lean-linux-x86_64.tar.gz.part00
+curl -fLO https://raw.githubusercontent.com/GreckF/cubical-lean4/toolchain/cubical-lean-linux-x86_64.tar.gz.part00
 ```
 
 ```bash
-curl -fLO https://raw.githubusercontent.com/GreckF/lean4/toolchain/cubical-lean-linux-x86_64.tar.gz.part01
+curl -fLO https://raw.githubusercontent.com/GreckF/cubical-lean4/toolchain/cubical-lean-linux-x86_64.tar.gz.part01
 ```
 
 ```bash
@@ -281,7 +362,7 @@ cubical/build.sh
 然后：
 
 ```bash
-git clone https://github.com/GreckF/lean4.git cubical-lean
+git clone https://github.com/GreckF/cubical-lean4.git cubical-lean
 ```
 
 ```bash
