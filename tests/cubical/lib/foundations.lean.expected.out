@@ -1,23 +1,22 @@
 Bool.false
 Bool.false
-@univalence : {A B : Type u_1} → Equiv (PathP (fun _ => Type u_1) A B) (Equiv A B)
+@univalence : {A B : Type u_1} → Equiv (A ≡ B) (Equiv A B)
 @EquivJ : {B : Type u_1} →
   (P : (A : Type u_1) → Equiv A B → Type u_2) → P B (idEquiv B) → {A : Type u_1} → (e : Equiv A B) → P A e
 EquivContr : (B : Type u_1) → isContr (Sigma fun A => Equiv A B)
 foundations.lean:67:52: error: Type mismatch
   refl b
 has type
-  PathP (fun _ => Bool) b b
+  b ≡ b
 but is expected to have type
-  PathP (fun _ => Bool) (transport (refl Bool) b) b
+  transport (refl Bool) b ≡ b
 foundations.lean:72:26: error: Type mismatch
   refl d
 has type
-  PathP (fun _ => P a (refl a)) d d
+  d ≡ d
 but is expected to have type
-  PathP (fun _ => P a (refl a)) (J P d (refl a)) d
+  J P d (refl a) ≡ d
 @isSetEquiv : {A : Type u_1} → {B : Type u_2} → isSet B → isSet (Equiv A B)
 @isOfHLevelSigma : {A : Type u_1} →
   {B : A → Type u_2} → (n : Nat) → isOfHLevel n A → ((a : A) → isOfHLevel n (B a)) → isOfHLevel n (Sigma B)
-@funExtEquiv : {A : Type u_1} →
-  {B : A → Type u_2} → {f g : (a : A) → B a} → Equiv (Homotopy f g) (PathP (fun _ => (a : A) → B a) f g)
+@funExtEquiv : {A : Type u_1} → {B : A → Type u_2} → {f g : (a : A) → B a} → Equiv (Homotopy f g) (f ≡ g)

@@ -1,9 +1,9 @@
 glue.lean:16:25: error: Type mismatch
   refl B
 has type
-  PathP (fun _ => Type u) B B
+  B ≡ B
 but is expected to have type
-  PathP (fun _ => Type u) ((ua e).app i0) B
+  ua e i0 ≡ B
 glue.lean:27:105: error: Application type mismatch: The argument
   inS b
 has type
@@ -15,6 +15,6 @@ in the application
 glue.lean:37:73: error: Type mismatch
   refl ?m.8
 has type
-  PathP (fun _ => ?m.7) ?m.8 ?m.8
+  ?m.8 ≡ ?m.8
 but is expected to have type
-  PathP (fun _ => Bool) (transport (ua (notEquiv' notIsEquiv)) Bool.true) Bool.true
+  transport (ua (notEquiv' notIsEquiv)) Bool.true ≡ Bool.true

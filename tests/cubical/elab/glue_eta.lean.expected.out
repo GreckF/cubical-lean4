@@ -1,9 +1,9 @@
 glue_eta.lean:32:66: error: Type mismatch
   refl x
 has type
-  PathP (fun _ => G e i) x x
+  x ≡ x
 but is expected to have type
-  PathP (fun _ => G e i) x (glue (fun x => y) (inS (unglue y)))
+  x ≡ glue (fun x => y) (inS (unglue y))
 glue_eta.lean:34:52: error: Application type mismatch: The argument
   inS a
 has type
@@ -15,9 +15,9 @@ in the application
 glue_eta.lean:55:69: error: Type mismatch
   refl x
 has type
-  PathP (fun _ => H j) x x
+  x ≡ x
 but is expected to have type
-  PathP (fun _ => H j) x (box (fun x => y) (inS (cap y)))
+  x ≡ box (fun x => y) (inS (cap y))
 glue_eta.lean:57:58: error: Application type mismatch: The argument
   inS a
 has type

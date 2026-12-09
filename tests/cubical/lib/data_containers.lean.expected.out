@@ -24,6 +24,6 @@ PathP.lam fun _i => Vec.cons 1 (Vec.cons 2 (Vec.cons 3 Vec.nil))
 data_containers.lean:51:40: error: Type mismatch
   refl ?m.6
 has type
-  PathP (fun _ => ?m.5) ?m.6 ?m.6
+  ?m.6 ≡ ?m.6
 but is expected to have type
-  PathP (fun _ => Nat) (v3.lookup Fin.zero) 2
+  v3.lookup Fin.zero ≡ 2

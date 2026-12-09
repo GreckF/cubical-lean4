@@ -7,7 +7,7 @@ Circle.loop : I → Circle
 @Susp.merid : {A : Type u_1} → A → I → Susp A
 Torus.square : I → I → Torus
 fun {A} a p => a
-fun {A} a p i => p.app i
+fun {A} a p i => p i
 hit.lean:50:71: error: Type mismatch
   inS b
 has type

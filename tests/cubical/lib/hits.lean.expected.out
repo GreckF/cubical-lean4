@@ -1,7 +1,7 @@
 fun i => Interval.seg i
-fun {A} a b p i => p.app i
+fun {A} a b p i => p i
 fun i => S1.hcom i0 i1 (fun j => sys (fun o => S1.base) fun o => S1.loop j) (inS (S1.loop i))
-fun {A} a p i => p.app i
+fun {A} a p i => p i
 Susp.north
 fun i => S1.loop i
 fun i =>
@@ -20,7 +20,7 @@ fun i => Bool.true
 fun {A B} hB f a => f a
 fun {A B} f a b i => (PropTrunc.inc (f a)).squash (PropTrunc.inc (f b)) i
 fun {A B} hB f a => f a
-fun {A} {R} {B} hB f hf a b r i => (hf a b r).app i
+fun {A} {R} {B} hB f hf a b r i => hf a b r i
 hits.lean:56:2: error: boundary mismatch: the case for
   x✝.squash y✝ i✝
 does not agree with the case for

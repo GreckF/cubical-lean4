@@ -1,0 +1,45 @@
+boundary.lean:12:62: error: don't know how to synthesize placeholder
+context:
+A : Type
+a b : A
+p : a ≡ b
+i : I
+⊢ A
+boundary:
+  i = 0 ⊢ b
+  i = 1 ⊢ a
+boundary.lean:13:62: error: don't know how to synthesize placeholder
+context:
+case goal
+A : Type
+a b : A
+p : a ≡ b
+i : I
+⊢ A
+boundary:
+  i = 0 ⊢ b
+  i = 1 ⊢ a
+boundary.lean:16:90: error: don't know how to synthesize placeholder
+context:
+case g
+A : Type
+a : A
+p : a ≡ a
+i j : I
+⊢ A
+boundary:
+  i = 0 ⊢ p j
+  i = 1 ⊢ a
+  j = 0 ⊢ p i
+  j = 1 ⊢ a
+boundary.lean:19:71: error: don't know how to synthesize placeholder
+context:
+case h
+A : I → Type
+a : A i0
+b : A i1
+i : I
+⊢ A i
+boundary:
+  i = 0 ⊢ a
+  i = 1 ⊢ b

@@ -2,9 +2,9 @@
   (t : S1) →
     (base : motive S1.base) →
       ((i : I) → Sub (motive (S1.loop i)) ((F.eq i i0).or (F.eq i i1)) (sys (fun o => base) fun o => base)) → motive t
-def S1.elim.{u} : {A : Type u} → (a : A) → PathP (fun _ => A) a a → S1 → A :=
-fun {A} a p x => S1.rec a (fun i => inS (p.app i)) x
-fun {A} a p i => p.app i
+def S1.elim.{u} : {A : Type u} → (a : A) → a ≡ a → S1 → A :=
+fun {A} a p x => S1.rec a (fun i => inS (p i)) x
+fun {A} a p i => p i
 fun i => S1.hcom i0 i1 (fun j => sys (fun o => S1.base) fun o => S1.loop j) (inS (S1.loop i))
 fun r s u cap =>
   hcom r s
@@ -18,14 +18,14 @@ def Susp.map.{u} : {A B : Type u} → (A → B) → Susp A → Susp B :=
 fun {A B} f x => Susp.rec Susp.north Susp.south (fun a i => inS (Susp.merid (f a) i)) x
 fun i => S1.loop i
 fun {A B} hB f a => f a
-fun {A} {R} f hf hB a b r i => (hf a b r).app i
+fun {A} {R} f hf hB a b r i => hf a b r i
 fun i j => { fst := S1.loop i, snd := S1.loop j }
 fun i j => Torus.square i j
 fun i => Bool.true
 Int.pos 2
 Int.neg 1
 fun i => Int.pos 1
-fun B n s pt pf i => pf.app i
+fun B n s pt pf i => pf i
 fun i j => { fst := S1.loop i, snd := S1.loop j }
 fun i => S1.loop i
 fun {A B} f a b i => (Trunc.inc (f a)).squash (Trunc.inc (f b)) i

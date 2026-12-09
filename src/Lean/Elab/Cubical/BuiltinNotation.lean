@@ -10,6 +10,7 @@ public import Lean.Elab.Cubical.Syntax
 public import Lean.Elab.Binders
 public import Lean.Meta.Cubical.DefEq
 import Lean.Meta.DecLevel
+public import Lean.PrettyPrinter.Delaborator.Basic
 
 /-!
 # Elaboration of the cubical notation
@@ -152,6 +153,68 @@ def elabSystemBranches (φs : Array Expr) (branches : Array Syntax) (expectedTyp
   let u ← getDecLevel A
   return mkPathP u (.lam `_ mkI A .default) a b
 
+/-- A face of the boundary of a path lambda's body: `dim = 0` or `dim = 1` (`atOne`) with value `val`. -/
+private structure Face where
+  dim : Expr
+  atOne : Bool
+  val : Expr
+
+/-- `fun i … => t` whose first binder is an identifier or `_`. -/
+private def isFunSyntax (stx : Syntax) : Bool :=
+  stx.getKind == ``Parser.Term.fun && stx[1].getKind == ``Parser.Term.basicFun &&
+    match stx[1][0].getArgs[0]? with
+    | some b => b.isIdent || b.getKind == ``Parser.Term.hole
+    | none => false
+
+private def isHoleSyntax (stx : Syntax) : Bool :=
+  stx.getKind == ``Parser.Term.hole || stx.getKind == ``Parser.Term.syntheticHole
+
+/--
+Elaborates `fun i => t` against `eT = PathP A a b`, given the faces of the enclosing path lambdas
+(values of type `eT`). A body that is a hole `_`/`?g` and does not fit the endpoints is reported
+with its boundary, as a goal would be in Cubical Agda.
+-/
+private partial def elabPathLam (stx : Syntax) (eT : Expr) (faces : Array Face) : TermElabM Expr := do
+  let basic := stx[1]
+  let binders := basic[0].getArgs
+  let some b0 := binders[0]? | throwUnsupportedSyntax
+  let n := if b0.isIdent then b0.getId else `_i
+  let .const _ us := eT.getAppFn | throwUnsupportedSyntax
+  let u := us.headD Level.zero
+  let A := eT.getArg! 0
+  let a := eT.getArg! 1
+  let b := eT.getArg! 2
+  let body := if binders.size == 1 then basic[3] else
+    stx.setArg 1 (basic.setArg 0 (mkNullNode (binders.extract 1)))
+  withLocalDeclD n mkI fun i => do
+    if b0.isIdent then addLocalVarInfo b0 i
+    let bodyT := (mkApp A i).headBeta
+    let faces := faces.map (fun f => { f with val := mkPathPApp u A a b f.val i }) ++
+      #[{ dim := i, atOne := false, val := a }, { dim := i, atOne := true, val := b }]
+    let t ← withRef body do
+      if isFunSyntax body then
+        let bT ← whnf (← instantiateMVars bodyT)
+        if bT.isAppOfArity PathPName 3 then
+          return ← elabPathLam body bT faces
+      elabTermEnsuringType body bodyT
+    let t ← instantiateMVars t
+    if t.hasSyntheticSorry then
+      return ← mkLabeledSorry eT (synthetic := true) (unique := false)
+    let f ← mkLambdaFVars #[i] t
+    if isHoleSyntax body then
+      if let .mvar mvarId := t.getAppFn then
+        let fits ← commitWhen do
+          return (← isDefEq (f.beta #[mkI0]) a) && (← isDefEq (f.beta #[mkI1]) b)
+        unless fits do
+          let mut msg := m!"don't know how to synthesize placeholder{Format.line}context:{Format.line}" ++
+            MessageData.ofGoal mvarId ++ m!"{Format.line}boundary:"
+          for face in faces do
+            let v ← instantiateMVars (← whnfCore face.val)
+            msg := msg ++ m!"{Format.line}  {face.dim} = {if face.atOne then "1" else "0"} ⊢ {v}"
+          logErrorAt body msg
+          return ← mkLabeledSorry eT (synthetic := true) (unique := false)
+    return mkPathPLam u A f
+
 /--
 `fun i => t` against an expected type `PathP A a b` elaborates `t : A i` and inserts
 `PathP.lam`; the endpoints are checked when the result type is unified with the expected type.
@@ -161,21 +224,34 @@ def elabSystemBranches (φs : Array Expr) (branches : Array Syntax) (expectedTyp
   let some expectedType := expectedType? | throwUnsupportedSyntax
   let eT ← whnf (← instantiateMVars expectedType)
   unless eT.isAppOfArity PathPName 3 do throwUnsupportedSyntax
-  let basic := stx[1]
-  unless basic.getKind == ``Parser.Term.basicFun do throwUnsupportedSyntax
-  let binders := basic[0].getArgs
-  let some b0 := binders[0]? | throwUnsupportedSyntax
-  let n ← if b0.isIdent then pure b0.getId
-    else if b0.getKind == ``Parser.Term.hole then pure `_i
-    else throwUnsupportedSyntax
-  let .const _ us := eT.getAppFn | throwUnsupportedSyntax
-  let A := eT.getArg! 0
-  let body := if binders.size == 1 then basic[3] else
-    stx.setArg 1 (basic.setArg 0 (mkNullNode (binders.extract 1)))
-  withLocalDeclD n mkI fun i => do
-    if b0.isIdent then addLocalVarInfo b0 i
-    let t ← elabTermEnsuringType body (mkApp A i).headBeta
-    let f ← mkLambdaFVars #[i] t
-    return mkPathPLam (us.headD Level.zero) A f
+  unless isFunSyntax stx do throwUnsupportedSyntax
+  elabPathLam stx eT #[]
+
+section Delab
+open PrettyPrinter.Delaborator SubExpr
+
+/-- `PathP (fun _ => A) a b` with a constant line is shown as `a ≡ b`. -/
+@[builtin_delab app.Cubical.PathP]
+def delabPath : Delab := whenPPOption getPPNotation do
+  let e ← getExpr
+  guard <| e.getAppNumArgs == 3
+  let .lam _ _ body _ := e.getArg! 0 | failure
+  guard !body.hasLooseBVars
+  let a ← withAppFn (withAppArg delab)
+  let b ← withAppArg delab
+  return ⟨mkNode ``Lean.Parser.Term.cubicalPath #[a, mkAtom "≡", b]⟩
+
+/-- `PathP.app p r` is shown as `p r`, the syntax it is elaborated from. -/
+@[builtin_delab app.Cubical.PathP.app]
+def delabPathApp : Delab := whenPPOption getPPNotation do
+  let e ← getExpr
+  guard <| e.getAppNumArgs == 5
+  let p ← withAppFn (withAppArg delab)
+  let r ← withAppArg delab
+  match p with
+  | `($f $args*) => `($f $args* $r)
+  | _ => `($p $r)
+
+end Delab
 
 end Lean.Elab.Cubical

@@ -13,7 +13,7 @@ Bool.false
 Bool.true
 Bool.false
 Bool.false
-Dec.no fun h => coe (fun i => Bool.noConfusionType Empty Bool.true (h.app i)) i0 i1 fun k => k
+Dec.no fun h => coe (fun i => Bool.noConfusionType Empty Bool.true (h i)) i0 i1 fun k => k
 Bool.true
 Bool.false
 3
@@ -29,12 +29,12 @@ Int.pos 1
 data_nat_int.lean:72:29: error: Type mismatch
   refl ?m.5
 has type
-  PathP (fun _ => ?m.4) ?m.5 ?m.5
+  ?m.5 ≡ ?m.5
 but is expected to have type
-  PathP (fun _ => Nat) (Nat.add 2 2) 5
+  Nat.add 2 2 ≡ 5
 data_nat_int.lean:74:58: error: Type mismatch
   refl ?m.6
 has type
-  PathP (fun _ => ?m.5) ?m.6 ?m.6
+  ?m.6 ≡ ?m.6
 but is expected to have type
-  PathP (fun _ => Int) (transport sucPathInt (Int.pos 0)) (Int.pos 0)
+  transport sucPathInt (Int.pos 0) ≡ Int.pos 0

@@ -1,40 +1,30 @@
 Nat.noConfusionType : Type u_1 → Nat → Nat → Type u_1
-@Nat.noConfusion : {P : Type u_1} → {x y : Nat} → PathP (fun _ => Nat) x y → Nat.noConfusionType P x y
-@Nat.succ.inj : {n n' : Nat} → PathP (fun _ => Nat) n.succ n'.succ → PathP (fun i => Nat) n n'
+@Nat.noConfusion : {P : Type u_1} → {x y : Nat} → x ≡ y → Nat.noConfusionType P x y
+@Nat.succ.inj : {n n' : Nat} → n.succ ≡ n'.succ → n ≡ n'
 @List.cons.inj : {α : Type u_1} →
   {head : α} →
     {tail : List α} →
-      {head' : α} →
-        {tail' : List α} →
-          PathP (fun _ => List α) (List.cons head tail) (List.cons head' tail') →
-            Sigma fun h_head => PathP (fun i => List α) tail tail'
-@Bool.noConfusion : {P : Type u_1} → {x y : Bool} → PathP (fun _ => Bool) x y → Bool.noConfusionType P x y
-@Sum.inl.inj : {α : Type u_1} →
-  {β : Type u_2} → {val val' : α} → PathP (fun _ => Sum α β) (Sum.inl val) (Sum.inl val') → PathP (fun i => α) val val'
+      {head' : α} → {tail' : List α} → List.cons head tail ≡ List.cons head' tail' → Sigma fun h_head => tail ≡ tail'
+@Bool.noConfusion : {P : Type u_1} → {x y : Bool} → x ≡ y → Bool.noConfusionType P x y
+@Sum.inl.inj : {α : Type u_1} → {β : Type u_2} → {val val' : α} → Sum.inl val ≡ Sum.inl val' → val ≡ val'
 @Prod.mk.inj : {α : Type u_1} →
   {β : Type u_2} →
     {fst : α} →
       {snd : β} →
         {fst' : α} →
-          {snd' : β} →
-            PathP (fun _ => Prod α β) { fst := fst, snd := snd } { fst := fst', snd := snd' } →
-              Sigma fun h_fst => PathP (fun i => β) snd snd'
+          {snd' : β} → { fst := fst, snd := snd } ≡ { fst := fst', snd := snd' } → Sigma fun h_fst => snd ≡ snd'
 @Sigma.mk.inj : {α : Type u_1} →
   {β : α → Type u_2} →
     {fst : α} →
       {snd : β fst} →
         {fst' : α} →
           {snd' : β fst'} →
-            PathP (fun _ => Sigma β) { fst := fst, snd := snd } { fst := fst', snd := snd' } →
-              Sigma fun h_fst => PathP (fun i => β (h_fst.app i)) snd snd'
+            { fst := fst, snd := snd } ≡ { fst := fst', snd := snd' } →
+              Sigma fun h_fst => PathP (fun i => β (h_fst i)) snd snd'
 @Tree.node.inj : {A : Type u_1} →
   {l : Tree A} →
     {a : A} →
-      {r l' : Tree A} →
-        {a' : A} →
-          {r' : Tree A} →
-            PathP (fun _ => Tree A) (l.node a r) (l'.node a' r') →
-              Sigma fun h_l => Sigma fun h_a => PathP (fun i => Tree A) r r'
+      {r l' : Tree A} → {a' : A} → {r' : Tree A} → l.node a r ≡ l'.node a' r' → Sigma fun h_l => Sigma fun h_a => r ≡ r'
 @Vec.noConfusionType : {A : Type u_2} → Type u_1 → {a : Nat} → Vec A a → Vec A a → Type (max u_2 u_1)
 @Vec.cons.inj : {A : Type u_1} →
   {n : Nat} →
@@ -42,16 +32,15 @@ Nat.noConfusionType : Type u_1 → Nat → Nat → Type u_1
       {v : Vec A n} →
         {a' : A} →
           {v' : Vec A n} →
-            PathP (fun _ => Vec A n.succ) (Vec.cons a v) (Vec.cons a' v') →
-              Sigma fun h_n => Sigma fun h_a => PathP (fun i => Vec A (h_n.app i)) v v'
+            Vec.cons a v ≡ Vec.cons a' v' → Sigma fun h_n => Sigma fun h_a => PathP (fun i => Vec A (h_n i)) v v'
 @Sigma.mk.inj : {α : Type u_1} →
   {β : α → Type u_2} →
     {fst : α} →
       {snd : β fst} →
         {fst' : α} →
           {snd' : β fst'} →
-            PathP (fun _ => Sigma β) { fst := fst, snd := snd } { fst := fst', snd := snd' } →
-              Sigma fun h_fst => PathP (fun i => β (h_fst.app i)) snd snd'
+            { fst := fst, snd := snd } ≡ { fst := fst', snd := snd' } →
+              Sigma fun h_fst => PathP (fun i => β (h_fst i)) snd snd'
 PathP.lam fun j => Nat.zero.succ
 fun n =>
   PathP.lam fun j =>
