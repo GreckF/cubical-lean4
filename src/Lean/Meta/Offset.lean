@@ -112,6 +112,11 @@ def mkOffset (e : Expr) (offset : Nat) : MetaM Expr := do
     return e
   else if (← isNatZero e) then
     return mkNatLit offset
+  else if (← getEnv).isCubical then
+    -- no `HAdd` in cubical mode
+    let mut r := e
+    for _ in [0:offset] do r := mkApp (mkConst ``Nat.succ) r
+    return r
   else
     return mkNatAdd e (mkNatLit offset)
 
