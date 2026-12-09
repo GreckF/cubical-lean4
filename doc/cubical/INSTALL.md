@@ -13,7 +13,7 @@
 
 If you just want to write cubical Lean, you don't need this repository at all.
 [elan](https://github.com/leanprover/elan), Lean's toolchain manager, can download our toolchain from
-the [GitHub release](https://github.com/GreckF/cubical-lean4/releases/tag/cubical-v1). That toolchain
+the [GitHub release](https://github.com/GreckF/cubical-lean4/releases/tag/cubical-v2). That toolchain
 already contains the compiled cubical library, so `import Cubical` works without `LEAN_PATH`.
 
 1. Install elan (skip this step if you already have it):
@@ -26,7 +26,7 @@ already contains the compiled cubical library, so `import Cubical` works without
 2. Make a folder for your cubical files and tell elan which toolchain it uses:
 
    ```bash
-   mkdir my-cubical && cd my-cubical && echo "GreckF/cubical-lean4:cubical-v1" > lean-toolchain
+   mkdir my-cubical && cd my-cubical && echo "GreckF/cubical-lean4:cubical-v2" > lean-toolchain
    ```
 
 3. Write `Hello.lean` there:
@@ -247,7 +247,7 @@ Delete `~/.cubical-lean` and the cloned repository, and run `elan toolchain unin
 
 ### 最快的办法：elan（Linux x86_64）
 
-如果你只是想写立方 Lean，完全不需要克隆这个仓库。Lean 的工具链管理器 [elan](https://github.com/leanprover/elan) 可以直接从 [GitHub Release](https://github.com/GreckF/cubical-lean4/releases/tag/cubical-v1) 下载我们的工具链。这个工具链里已经带了编译好的立方标准库，所以不用设 `LEAN_PATH`，`import Cubical` 就能用。
+如果你只是想写立方 Lean，完全不需要克隆这个仓库。Lean 的工具链管理器 [elan](https://github.com/leanprover/elan) 可以直接从 [GitHub Release](https://github.com/GreckF/cubical-lean4/releases/tag/cubical-v2) 下载我们的工具链。这个工具链里已经带了编译好的立方标准库，所以不用设 `LEAN_PATH`，`import Cubical` 就能用。
 
 1. 安装 elan（已经装过就跳过）：
 
@@ -259,7 +259,7 @@ Delete `~/.cubical-lean` and the cloned repository, and run `elan toolchain unin
 2. 给你的立方文件建个文件夹，并告诉 elan 用哪个工具链：
 
    ```bash
-   mkdir my-cubical && cd my-cubical && echo "GreckF/cubical-lean4:cubical-v1" > lean-toolchain
+   mkdir my-cubical && cd my-cubical && echo "GreckF/cubical-lean4:cubical-v2" > lean-toolchain
    ```
 
 3. 在里面写一个 `Hello.lean`：

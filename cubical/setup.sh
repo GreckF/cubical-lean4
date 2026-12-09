@@ -4,7 +4,7 @@
 # Rerunning it is harmless.
 set -euo pipefail
 
-TAG=${CUBICAL_TOOLCHAIN_TAG:-cubical-v1}
+TAG=${CUBICAL_TOOLCHAIN_TAG:-cubical-v2}
 ASSET=cubical-lean-linux-x86_64.tar.gz
 URL=${CUBICAL_TOOLCHAIN_URL:-https://github.com/GreckF/cubical-lean4/releases/download/$TAG/lean-cubical-linux.tar.gz}
 # Fallback: the toolchain (without the bundled library), split in two, on the `toolchain` branch.

@@ -10,7 +10,6 @@ on:
       tag:
         description: "Release tag (users write GreckF/cubical-lean4:<tag> in lean-toolchain)"
         required: true
-        default: cubical-v1
       from_source:
         description: "Build lean from source (2-3 hours) instead of reusing the binary on the toolchain branch"
         type: boolean
