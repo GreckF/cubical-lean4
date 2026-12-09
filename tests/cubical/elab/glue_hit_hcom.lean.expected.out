@@ -1,0 +1,9 @@
+fun h => Bool.false
+fun h => Bool.true
+glue_hit_hcom.lean:27:2: error: Type mismatch
+  refl ?m.9
+has type
+  PathP (fun _ => ?m.8) ?m.9 ?m.9
+but is expected to have type
+  PathP (fun _ => code h ((trans lp lp).app i1)) (coe (fun i => code h ((trans lp lp).app i)) i0 i1 Bool.true)
+    Bool.false

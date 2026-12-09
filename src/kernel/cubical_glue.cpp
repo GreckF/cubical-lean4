@@ -72,12 +72,14 @@ static bool is_glue_app(environment const & env, expr const & e, glue_prim p, bu
 
 /* `e` is `@hcom.{l} (Sort (u+1)) r s φ B A` (a formal composition in the universe); stores `u` and
    the arguments `r s φ B A`. */
-static bool is_hcomU(expr const & e, level & u, buffer<expr> & args) {
+static bool is_hcomU(type_checker & tc, expr const & e, level & u, buffer<expr> & args) {
     if (!is_cubical_prim_head(e, cubical_prim::Hcom) || get_app_num_args(e) != 6) return false;
     buffer<expr> as;
     get_app_args(e, as);
-    if (!is_sort(as[0])) return false;
-    optional<level> l = dec_level(sort_level(as[0]));
+    /* The type is not necessarily in whnf, e.g. `motive (T.hcom …)` in a HIT recursor's `com`. */
+    expr U = is_sort(as[0]) ? as[0] : tc.whnf(as[0]);
+    if (!is_sort(U)) return false;
+    optional<level> l = dec_level(sort_level(U));
     if (!l) return false;
     u = *l;
     for (size_t k = 1; k < 6; k++) args.push_back(as[k]);
@@ -275,7 +277,7 @@ static optional<expr> glue_hcom_hook(type_checker & tc, cubical_hcom_args const 
     if (is_glue_app(tc.env(), h.A_whnf, glue_prim::Glue, args))
         return some_expr(glue_hcom(tc, h, head(const_levels(get_app_fn(h.A_whnf))), args));
     level u;
-    if (is_hcomU(h.A_whnf, u, args) && tc.env().find(*g_cap))
+    if (is_hcomU(tc, h.A_whnf, u, args) && tc.env().find(*g_cap))
         return some_expr(hcomU_hcom(tc, h, u, args));
     return none_expr();
 }
@@ -394,7 +396,7 @@ static optional<expr> glue_coe_hook(type_checker & tc, cubical_coe_args const & 
     if (is_glue_app(tc.env(), c.line_x, glue_prim::Glue, args))
         return some_expr(glue_coe(tc, c, head(const_levels(get_app_fn(c.line_x))), args));
     level u;
-    if (is_hcomU(c.line_x, u, args) && tc.env().find(*g_cap))
+    if (is_hcomU(tc, c.line_x, u, args) && tc.env().find(*g_cap))
         return hcomU_coe(tc, c, u, args);
     return none_expr();
 }
@@ -420,7 +422,7 @@ static lbool glue_is_def_eq(type_checker & tc, expr const & t, expr const & s) {
             return l_undef;
         return tc.is_def_eq_under(args[1], t, s) ? l_true : l_undef;
     }
-    if (is_box && is_hcomU(ty, u, args)) {
+    if (is_box && is_hcomU(tc, ty, u, args)) {
         if (!tc.is_def_eq(mk_cap(u, args, t), mk_cap(u, args, s)))
             return l_undef;
         return tc.is_def_eq_under(args[2], t, s) ? l_true : l_undef;
