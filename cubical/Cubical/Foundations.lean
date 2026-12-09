@@ -5,5 +5,7 @@ Authors: Claude
 -/
 prelude
 import Cubical.Glue
+import Cubical.Foundations.Path
+import Cubical.Foundations.Transport
 
 /-! Aggregator for `Cubical.Foundations.*`: import every module of this part of the library here. -/
