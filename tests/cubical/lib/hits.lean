@@ -59,3 +59,8 @@ def bad {A : Type} (f : A → Bool) : PropTrunc A → Bool
 example : transport Torus.pathS1S1 Torus.point ≡ Prod.mk S1.base S1.base := isoToPathβ _ _
 example : transport suspBoolPathS1 Susp.south ≡ S1.base := isoToPathβ _ _
 #reduce fun (i : I) => (Susp.mapIso (Iso.refl' Bool)).toFun (Susp.merid .true i)
+-- effectivity of set quotients computes on the generating paths
+def T : Bool → Bool → Type := fun _ _ => Unit
+def hT : (a b : Bool) → isProp (T a b) := fun _ _ x y => match x, y with | .unit, .unit => refl _
+#reduce SetQuot.effective (R := T) hT (fun _ => PUnit.unit) (fun _ => PUnit.unit) (fun _ _ => PUnit.unit)
+  (SetQuot.eqP (a := Bool.true) (b := Bool.false) PUnit.unit)
