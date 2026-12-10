@@ -47,5 +47,4 @@ def π₁S1IsoInt_inc (p : ΩS1) : π₁S1IsoInt.toFun (.inc p) ≡ winding p :=
 /-- Concatenating with `loop` adds one: the isomorphism respects the group structure. -/
 def π₁S1IsoInt_loop (p : ΩS1) :
     π₁S1IsoInt.toFun (.inc (trans p loopP)) ≡ Int.sucInt (π₁S1IsoInt.toFun (.inc p)) :=
-  trans (π₁S1IsoInt_inc (trans p loopP))
-    (trans (windingLoop p) (cong Int.sucInt (sym (π₁S1IsoInt_inc p))))
+  windingLoop p

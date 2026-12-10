@@ -53,7 +53,7 @@ Click the **Open in GitHub Codespaces** button above. You get a VS Code in the b
 
 ### Install with elan
 
-On Linux x86_64 you can skip all the building: put `GreckF/cubical-lean4:cubical-v2` in a file called `lean-toolchain`, and [elan](https://github.com/leanprover/elan) downloads the toolchain, cubical library included, the first time you run `lean` or open the folder in VS Code. Details are in [doc/cubical/INSTALL.md](doc/cubical/INSTALL.md).
+On Linux x86_64 you can skip all the building: put `GreckF/cubical-lean4:cubical-v2.1` in a file called `lean-toolchain`, and [elan](https://github.com/leanprover/elan) downloads the toolchain, cubical library included, the first time you run `lean` or open the folder in VS Code. Details are in [doc/cubical/INSTALL.md](doc/cubical/INSTALL.md).
 
 ### Build it yourself
 
@@ -202,7 +202,7 @@ Goguen–McBride–McKinna (eliminating pattern matching). The library is modell
 
 ### 用 elan 安装
 
-在 Linux x86_64 上可以完全不用编译：建一个名叫 `lean-toolchain` 的文件，内容写 `GreckF/cubical-lean4:cubical-v2`。第一次运行 `lean` 或者用 VS Code 打开这个文件夹时，[elan](https://github.com/leanprover/elan) 会自动下载工具链，立方标准库也在里面。详见 [doc/cubical/INSTALL.md](doc/cubical/INSTALL.md#中文)。
+在 Linux x86_64 上可以完全不用编译：建一个名叫 `lean-toolchain` 的文件，内容写 `GreckF/cubical-lean4:cubical-v2.1`。第一次运行 `lean` 或者用 VS Code 打开这个文件夹时，[elan](https://github.com/leanprover/elan) 会自动下载工具链，立方标准库也在里面。详见 [doc/cubical/INSTALL.md](doc/cubical/INSTALL.md#中文)。
 
 ### 自己编译
 

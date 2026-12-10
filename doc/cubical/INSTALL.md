@@ -13,7 +13,7 @@
 
 If you just want to write cubical Lean, you don't need this repository at all.
 [elan](https://github.com/leanprover/elan), Lean's toolchain manager, can download our toolchain from
-the [GitHub release](https://github.com/GreckF/cubical-lean4/releases/tag/cubical-v2). That toolchain
+the [GitHub release](https://github.com/GreckF/cubical-lean4/releases/tag/cubical-v2.1). That toolchain
 already contains the compiled cubical library, so `import Cubical` works without `LEAN_PATH`.
 
 1. Install elan (skip this step if you already have it):
@@ -26,7 +26,7 @@ already contains the compiled cubical library, so `import Cubical` works without
 2. Make a folder for your cubical files and tell elan which toolchain it uses:
 
    ```bash
-   mkdir my-cubical && cd my-cubical && echo "GreckF/cubical-lean4:cubical-v2" > lean-toolchain
+   mkdir my-cubical && cd my-cubical && echo "GreckF/cubical-lean4:cubical-v2.1" > lean-toolchain
    ```
 
 3. Write `Hello.lean` there:
@@ -182,7 +182,7 @@ the commit it was built from — handy when you are not sure which `lean` you ar
    is where the cubical kernel lives.
 2. The extension finds the toolchain through the `lean-toolchain` file next to your files:
    - in this repository, the root `lean-toolchain` says `build/release/stage1` and
-     `playground/lean-toolchain` names the release (`GreckF/cubical-lean4:cubical-v2`), so elan downloads it there and the playground uses the released library rather than your local build;
+     `playground/lean-toolchain` names the release (`GreckF/cubical-lean4:cubical-v2.1`), so elan downloads it there and the playground uses the released library rather than your local build;
    - in your own folder, create a `lean-toolchain` file containing the single word `cubical`.
 3. The language server must see `LEAN_PATH`. The simplest way is to start VS Code from a terminal
    where it is set (use an absolute path):
@@ -247,7 +247,7 @@ Delete `~/.cubical-lean` and the cloned repository, and run `elan toolchain unin
 
 ### 最快的办法：elan（Linux x86_64）
 
-如果你只是想写立方 Lean，完全不需要克隆这个仓库。Lean 的工具链管理器 [elan](https://github.com/leanprover/elan) 可以直接从 [GitHub Release](https://github.com/GreckF/cubical-lean4/releases/tag/cubical-v2) 下载我们的工具链。这个工具链里已经带了编译好的立方标准库，所以不用设 `LEAN_PATH`，`import Cubical` 就能用。
+如果你只是想写立方 Lean，完全不需要克隆这个仓库。Lean 的工具链管理器 [elan](https://github.com/leanprover/elan) 可以直接从 [GitHub Release](https://github.com/GreckF/cubical-lean4/releases/tag/cubical-v2.1) 下载我们的工具链。这个工具链里已经带了编译好的立方标准库，所以不用设 `LEAN_PATH`，`import Cubical` 就能用。
 
 1. 安装 elan（已经装过就跳过）：
 
@@ -259,7 +259,7 @@ Delete `~/.cubical-lean` and the cloned repository, and run `elan toolchain unin
 2. 给你的立方文件建个文件夹，并告诉 elan 用哪个工具链：
 
    ```bash
-   mkdir my-cubical && cd my-cubical && echo "GreckF/cubical-lean4:cubical-v2" > lean-toolchain
+   mkdir my-cubical && cd my-cubical && echo "GreckF/cubical-lean4:cubical-v2.1" > lean-toolchain
    ```
 
 3. 在里面写一个 `Hello.lean`：
@@ -399,7 +399,7 @@ LEAN_PATH=cubical/build/lib build/release/stage1/bin/lean playground/Hello.lean
 
 1. 安装官方的 **Lean 4** 扩展（`leanprover.lean4`）。不需要什么“立方专用”扩展：编辑器扩展只负责启动工具链里的 `lean --server`，立方内核在工具链里。
 2. 扩展通过文件旁边的 `lean-toolchain` 找到工具链：
-   - 在本仓库里，根目录的 `lean-toolchain` 写的是 `build/release/stage1`，`playground/lean-toolchain` 写的是 release（`GreckF/cubical-lean4:cubical-v2`），所以在 playground 里 elan 会下载它，用的是 release 里的标准库，而不是你本地编译的那份；
+   - 在本仓库里，根目录的 `lean-toolchain` 写的是 `build/release/stage1`，`playground/lean-toolchain` 写的是 release（`GreckF/cubical-lean4:cubical-v2.1`），所以在 playground 里 elan 会下载它，用的是 release 里的标准库，而不是你本地编译的那份；
    - 在你自己的文件夹里，新建一个 `lean-toolchain` 文件，内容只写一个词 `cubical`。
 3. 语言服务器必须能看到 `LEAN_PATH`。最简单的办法是在设好了它的终端里启动 VS Code（用绝对路径）：
 
