@@ -7,6 +7,7 @@ module
 
 prelude
 public import Lean.Meta.Cubical.Basic
+import Lean.ProjFns
 import Lean.Meta.ExprDefEq
 
 /-!
@@ -241,6 +242,25 @@ private def isDefEqAmbient? (t s : Expr) : MetaM LBool := do
     unless ← Meta.isExprDefEqAux t' s' do return .false
   return .true
 
+/--
+`proj (c …) args`, a projection function applied to a constant: reduce the structure to a
+constructor and take the field. Lazy delta reduction never weighs the constant behind a projection,
+so against a definition it unfolds the other side first; in cubical mode that side can compute
+through `coe`/`Glue`/`hcom` for a long time without reaching a normal form.
+-/
+private def reduceProjOfConst? (e other : Expr) : MetaM (Option Expr) := do
+  let .const f _ := e.getAppFn | return none
+  if other.isAppOf f then return none
+  let some info ← getProjectionFnInfo? f | return none
+  let args := e.getAppArgs
+  let some struct := args[info.numParams]? | return none
+  unless struct.getAppFn.isConst do return none
+  let struct ← whnf struct
+  let .const ctor _ := struct.getAppFn | return none
+  unless ctor == info.ctorName do return none
+  let some field := struct.getAppArgs[info.numParams + info.i]? | return none
+  return some (mkAppN field (args.extract (info.numParams + 1) args.size)).headBeta
+
 set_option compiler.ignoreBorrowAnnotation true in
 /-- Implementation of `Lean.Meta.cubicalIsDefEq?`. -/
 @[export lean_cubical_meta_is_def_eq]
@@ -251,6 +271,10 @@ def isDefEqImpl (t s : Expr) : MetaM LBool := do
   if let some t' ← unfoldCtorFVarBoundary? t then
     return Bool.toLBool (← Meta.isExprDefEqAux t' s)
   if let some s' ← unfoldCtorFVarBoundary? s then
+    return Bool.toLBool (← Meta.isExprDefEqAux t s')
+  if let some t' ← reduceProjOfConst? t s then
+    return Bool.toLBool (← Meta.isExprDefEqAux t' s)
+  if let some s' ← reduceProjOfConst? s t then
     return Bool.toLBool (← Meta.isExprDefEqAux t s')
   if t.isLambda || s.isLambda then
     let r ← isDefEqPartial? t s
